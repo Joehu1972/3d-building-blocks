@@ -70,3 +70,51 @@ export function getMemoryProbe(key: string): string | null
 
 /** T02 私有文件可靠写读探针。 */
 export function writeReadProbe(payload: string): ReliableWriteResult
+
+/**
+ * T10 双代文件原语。逻辑侧负责分配 storageSeq、选择较旧/无效槽、编码与校验；
+ * 原生侧只在同一作品锁内执行：新建临时文件 → 写/flush/fsync → 读回校验 →
+ * 同目录原子替换 → 目录同步 → 再读回校验。所有失败向上抛出，绝不返回成功。
+ * 路径为相对 filesDir 的逻辑路径（如 block-island/works/<id>/generation-a.json）。
+ */
+export type StorageFileRequest = {
+  workId: string
+  saveId: string
+  /** 临时文件逻辑路径，必须是本次 saveId 的全新文件。 */
+  tempPath: string
+  /** 目标代槽逻辑路径；替换后必须仍可由 storageReadUtf8 读取。 */
+  targetPath: string
+  payload: string
+  expectedSha256: string
+}
+
+export type StorageDeleteRequest = {
+  workId: string
+  requestId: string
+  tempPath: string
+  markerPath: string
+  payload: string
+  expectedSha256: string
+}
+
+export type StorageWriteResult = {
+  sha256: string
+  synced: boolean
+  replaced: boolean
+}
+
+export function storageExists(path: string): boolean
+
+/** 读取 UTF-8 文本；不存在或读取失败抛错。 */
+export function storageReadUtf8(path: string): string
+
+/** 返回目录的直接子项名称；目录不存在返回空数组。 */
+export function storageList(dirPath: string): Array<string>
+
+export function storageRemove(path: string): void
+
+/** 可靠提交一个新代槽；旧租约拒绝，同作品串行。 */
+export function storageCommitGeneration(lease: LeasePayload, request: StorageFileRequest): StorageWriteResult
+
+/** 可靠提交删除标记（逻辑删除线性化点）；旧租约拒绝，同作品串行。 */
+export function storageCommitDeleteMarker(lease: LeasePayload, request: StorageDeleteRequest): StorageWriteResult

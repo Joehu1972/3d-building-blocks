@@ -19,7 +19,9 @@ import FileOutputStream from "java.io.FileOutputStream"
 import MessageDigest from "java.security.MessageDigest"
 import ReentrantLock from "java.util.concurrent.locks.ReentrantLock"
 import UUID from "java.util.UUID"
-import { NativeProbe, LeasePayload, CheckpointPayload, CheckpointQueryResult, ReliableWriteResult } from "../interface.uts"
+import Os from "android.system.Os"
+import OsConstants from "android.system.OsConstants"
+import { NativeProbe, LeasePayload, CheckpointPayload, CheckpointQueryResult, ReliableWriteResult, StorageFileRequest, StorageDeleteRequest, StorageWriteResult } from "../interface.uts"
 
 const processSessionId: string = UUID.randomUUID().toString()
 const hostPid: number = Process.myPid()
@@ -85,13 +87,120 @@ function sha256Hex(bytes: Array<number>): string {
 function readBytes(file: File): Array<number> {
   const input = new FileInputStream(file)
   try {
-    const length = input.available()
-    const buffer = new Array<number>(length)
-    const read = input.read(buffer)
-    if (read < 0) return []
-    return buffer
+    const collected = new Array<number>()
+    const chunk = new Array<number>(8192)
+    while (true) {
+      const read = input.read(chunk)
+      if (read <= 0) break
+      for (let i = 0; i < read; i++) collected.push(chunk[i])
+    }
+    return collected
   } finally {
     input.close()
+  }
+}
+
+/** 手写 UTF-8 解码，避免依赖 JVM 默认字符集或未取证的 web 解码器。 */
+function bytesToUtf8(bytes: Array<number>): string {
+  let text = ""
+  let i = 0
+  while (i < bytes.length) {
+    const b0 = bytes[i] & 0xff
+    if (b0 < 0x80) {
+      text += String.fromCharCode(b0)
+      i += 1
+    } else if (b0 >= 0xc2 && b0 <= 0xdf && i + 1 < bytes.length) {
+      const b1 = bytes[i + 1] & 0x3f
+      text += String.fromCharCode(((b0 & 0x1f) << 6) | b1)
+      i += 2
+    } else if (b0 >= 0xe0 && b0 <= 0xef && i + 2 < bytes.length) {
+      const b1 = bytes[i + 1] & 0x3f
+      const b2 = bytes[i + 2] & 0x3f
+      text += String.fromCharCode(((b0 & 0x0f) << 12) | (b1 << 6) | b2)
+      i += 3
+    } else if (b0 >= 0xf0 && b0 <= 0xf4 && i + 3 < bytes.length) {
+      const b1 = bytes[i + 1] & 0x3f
+      const b2 = bytes[i + 2] & 0x3f
+      const b3 = bytes[i + 3] & 0x3f
+      const code = ((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3
+      text += String.fromCharCode(0xd800 + ((code - 0x10000) >> 10))
+      text += String.fromCharCode(0xdc00 + ((code - 0x10000) & 0x3ff))
+      i += 4
+    } else {
+      throw new Error("invalidUtf8")
+    }
+  }
+  return text
+}
+
+function resolveFile(relativePath: string): File {
+  if (!filesDirAvailable()) throw new Error("filesDirUnavailable")
+  const root = appContext().getFilesDir()
+  if (root == null) throw new Error("filesDirUnavailable")
+  const target = new File(root as File, relativePath)
+  const parent = target.getParentFile()
+  if (parent != null) {
+    const parentFile = parent as File
+    if (!parentFile.exists() && !parentFile.mkdirs()) throw new Error("mkdirsFailed")
+  }
+  return target
+}
+
+/** 同目录 rename 后同步目录元数据；失败抛出，绝不假装已完成。 */
+function syncDirectory(directory: File | null): void {
+  if (directory == null) throw new Error("syncDirectoryMissing")
+  const dir = directory as File
+  const fd = Os.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0)
+  try {
+    Os.fsync(fd)
+  } finally {
+    Os.close(fd)
+  }
+}
+
+function verifyFile(file: File, expectedSha256: string): string {
+  const actual = sha256Hex(readBytes(file))
+  if (actual != expectedSha256) throw new Error("verifyFailed: checksum")
+  return actual
+}
+
+/**
+ * 可靠写协议（UTS 版）：同一作品锁内新建临时文件 → flush/fsync → 读回校验 →
+ * 同目录原子替换 → 目录同步 → 再读回校验。任一步失败向上抛错。
+ */
+function commitPayload(
+  lease: LeasePayload,
+  workId: string,
+  tempPath: string,
+  targetPath: string,
+  payload: string,
+  expectedSha256: string
+): StorageWriteResult {
+  assertLease(lease)
+  const lock = workLock(workId)
+  lock.lock()
+  try {
+    const bytes = payload.getBytes("UTF-8")
+    if (sha256Hex(bytes) != expectedSha256) throw new Error("payloadChecksumMismatch")
+    const temp = resolveFile(tempPath)
+    const target = resolveFile(targetPath)
+    if (temp.exists() && !temp.delete()) throw new Error("tempCleanupFailed")
+    const output = new FileOutputStream(temp)
+    try {
+      output.write(bytes)
+      output.flush()
+      output.getFD().sync()
+    } finally {
+      output.close()
+    }
+    verifyFile(temp, expectedSha256)
+    if (target.exists() && !target.delete()) throw new Error("replaceDeleteFailed")
+    if (!temp.renameTo(target)) throw new Error("replaceRenameFailed")
+    syncDirectory(target.getParentFile())
+    const finalSha = verifyFile(target, expectedSha256)
+    return { sha256: finalSha, synced: true, replaced: true }
+  } finally {
+    lock.unlock()
   }
 }
 
@@ -191,4 +300,52 @@ export function writeReadProbe(payload: string): ReliableWriteResult {
   } finally {
     globalLock.unlock()
   }
+}
+
+export function storageExists(path: string): boolean {
+  return resolveFile(path).exists()
+}
+
+export function storageReadUtf8(path: string): string {
+  const file = resolveFile(path)
+  if (!file.exists()) throw new Error("storageMissing: " + path)
+  return bytesToUtf8(readBytes(file))
+}
+
+export function storageList(dirPath: string): Array<string> {
+  const dir = resolveFile(dirPath)
+  if (!dir.exists() || !dir.isDirectory()) return []
+  const names = dir.list()
+  if (names == null) return []
+  const result = new Array<string>()
+  const listed = names as Array<string>
+  for (let i = 0; i < listed.length; i++) result.push(listed[i])
+  return result
+}
+
+export function storageRemove(path: string): void {
+  const file = resolveFile(path)
+  if (file.exists() && !file.delete()) throw new Error("storageRemoveFailed: " + path)
+}
+
+export function storageCommitGeneration(lease: LeasePayload, request: StorageFileRequest): StorageWriteResult {
+  return commitPayload(
+    lease,
+    request.workId,
+    request.tempPath,
+    request.targetPath,
+    request.payload,
+    request.expectedSha256
+  )
+}
+
+export function storageCommitDeleteMarker(lease: LeasePayload, request: StorageDeleteRequest): StorageWriteResult {
+  return commitPayload(
+    lease,
+    request.workId,
+    request.tempPath,
+    request.markerPath,
+    request.payload,
+    request.expectedSha256
+  )
 }
