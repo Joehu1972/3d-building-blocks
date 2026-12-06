@@ -36,7 +36,9 @@
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union",
     "type-check": "vue-tsc --noEmit",
     "build:render": "node scripts/build-render.mjs",
-    "test:rules": "node scripts/test.mjs"
+    "test:rules": "node scripts/test.mjs",
+    "fixtures": "node scripts/fixtures.mjs",
+    "report:perf": "node scripts/report.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-4080720251210001",

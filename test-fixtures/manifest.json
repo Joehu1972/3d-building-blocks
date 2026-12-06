@@ -1,0 +1,113 @@
+{
+  "generatorVersion": "rack-v1",
+  "algorithm": "8x8 slots, 4x4 cells, slot0 overhang+roof override, color=index%8",
+  "generatedAt": "2026-12-07T00:00:00.000Z",
+  "board": {
+    "width": 32,
+    "depth": 32,
+    "height": 16
+  },
+  "fixtures": {
+    "scene-100.json": {
+      "count": 100,
+      "capacity": 300,
+      "allowedFlavors": [
+        "production",
+        "diagnostics"
+      ],
+      "maxHeight": 3,
+      "sha256": "2568f6ac96facbe4f38107cd156d7af31b75c8b456efbe501d33dbb68eaee537",
+      "colors": {
+        "cream": 13,
+        "coral": 13,
+        "sun": 13,
+        "apricot": 13,
+        "leaf": 12,
+        "mint": 12,
+        "sky": 12,
+        "lilac": 12
+      },
+      "shapes": {
+        "brick-1x1": 8,
+        "brick-1x2": 9,
+        "brick-1x3": 9,
+        "brick-1x4": 10,
+        "brick-2x2": 8,
+        "brick-2x3": 8,
+        "brick-2x4": 8,
+        "tall-1x1": 8,
+        "tall-1x2": 8,
+        "tall-2x2": 8,
+        "roof-1x2": 8,
+        "roof-2x2": 8
+      }
+    },
+    "scene-300.json": {
+      "count": 300,
+      "capacity": 300,
+      "allowedFlavors": [
+        "production",
+        "diagnostics"
+      ],
+      "maxHeight": 7,
+      "sha256": "878b09c4f1afa323cf93b46369706ccbd7ab4c5c541c9593c00a394fc51476d5",
+      "colors": {
+        "cream": 38,
+        "coral": 38,
+        "sun": 38,
+        "apricot": 38,
+        "leaf": 37,
+        "mint": 37,
+        "sky": 37,
+        "lilac": 37
+      },
+      "shapes": {
+        "brick-1x1": 24,
+        "brick-1x2": 25,
+        "brick-1x3": 25,
+        "brick-1x4": 26,
+        "brick-2x2": 25,
+        "brick-2x3": 25,
+        "brick-2x4": 25,
+        "tall-1x1": 25,
+        "tall-1x2": 24,
+        "tall-2x2": 25,
+        "roof-1x2": 25,
+        "roof-2x2": 26
+      }
+    },
+    "scene-500.json": {
+      "count": 500,
+      "capacity": 500,
+      "allowedFlavors": [
+        "stress"
+      ],
+      "maxHeight": 11,
+      "sha256": "fc50354e99dd249f18a7051bada0eb4e6b48560a795ab7f76ab473b30dda535d",
+      "colors": {
+        "cream": 63,
+        "coral": 63,
+        "sun": 63,
+        "apricot": 63,
+        "leaf": 62,
+        "mint": 62,
+        "sky": 62,
+        "lilac": 62
+      },
+      "shapes": {
+        "brick-1x1": 41,
+        "brick-1x2": 42,
+        "brick-1x3": 42,
+        "brick-1x4": 43,
+        "brick-2x2": 42,
+        "brick-2x3": 42,
+        "brick-2x4": 42,
+        "tall-1x1": 42,
+        "tall-1x2": 40,
+        "tall-2x2": 41,
+        "roof-1x2": 41,
+        "roof-2x2": 42
+      }
+    }
+  }
+}

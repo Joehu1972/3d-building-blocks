@@ -1,0 +1,918 @@
+{
+  "workId": "fixture-rack-v1-100",
+  "name": "固定样本 100",
+  "createdAt": "2026-12-07T00:00:00.000Z",
+  "updatedAt": "2026-12-07T00:00:00.000Z",
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "anchorConvention": "first-cell-center-v1",
+  "board": {
+    "width": 32,
+    "depth": 32,
+    "height": 16,
+    "capacity": 300
+  },
+  "workRev": 0,
+  "blocks": [
+    {
+      "blockId": "00000000-0000-4000-8000-000000000001",
+      "typeId": "brick-2x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000002",
+      "typeId": "brick-1x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000003",
+      "typeId": "brick-1x3",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000004",
+      "typeId": "brick-1x4",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000005",
+      "typeId": "brick-2x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000006",
+      "typeId": "brick-2x3",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000007",
+      "typeId": "brick-2x4",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000008",
+      "typeId": "tall-1x1",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000009",
+      "typeId": "tall-1x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000010",
+      "typeId": "tall-2x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000011",
+      "typeId": "roof-1x2",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000012",
+      "typeId": "roof-2x2",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000013",
+      "typeId": "brick-1x1",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000014",
+      "typeId": "brick-1x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000015",
+      "typeId": "brick-1x3",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000016",
+      "typeId": "brick-1x4",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000017",
+      "typeId": "brick-2x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000018",
+      "typeId": "brick-2x3",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000019",
+      "typeId": "brick-2x4",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000020",
+      "typeId": "tall-1x1",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000021",
+      "typeId": "tall-1x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000022",
+      "typeId": "tall-2x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000023",
+      "typeId": "roof-1x2",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000024",
+      "typeId": "roof-2x2",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000025",
+      "typeId": "brick-1x1",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000026",
+      "typeId": "brick-1x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000027",
+      "typeId": "brick-1x3",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000028",
+      "typeId": "brick-1x4",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000029",
+      "typeId": "brick-2x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000030",
+      "typeId": "brick-2x3",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000031",
+      "typeId": "brick-2x4",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000032",
+      "typeId": "tall-1x1",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000033",
+      "typeId": "tall-1x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000034",
+      "typeId": "tall-2x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000035",
+      "typeId": "roof-1x2",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000036",
+      "typeId": "roof-2x2",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000037",
+      "typeId": "brick-1x1",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000038",
+      "typeId": "brick-1x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000039",
+      "typeId": "brick-1x3",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000040",
+      "typeId": "brick-1x4",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000041",
+      "typeId": "brick-2x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000042",
+      "typeId": "brick-2x3",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000043",
+      "typeId": "brick-2x4",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000044",
+      "typeId": "tall-1x1",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000045",
+      "typeId": "tall-1x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000046",
+      "typeId": "tall-2x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000047",
+      "typeId": "roof-1x2",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000048",
+      "typeId": "roof-2x2",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 20,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000049",
+      "typeId": "brick-1x1",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000050",
+      "typeId": "brick-1x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000051",
+      "typeId": "brick-1x3",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000052",
+      "typeId": "brick-1x4",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000053",
+      "typeId": "brick-2x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000054",
+      "typeId": "brick-2x3",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000055",
+      "typeId": "brick-2x4",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000056",
+      "typeId": "tall-1x1",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 24,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000057",
+      "typeId": "tall-1x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000058",
+      "typeId": "tall-2x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000059",
+      "typeId": "roof-1x2",
+      "colorId": "sun",
+      "x": 8,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000060",
+      "typeId": "roof-2x2",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000061",
+      "typeId": "brick-1x1",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000062",
+      "typeId": "brick-1x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000063",
+      "typeId": "brick-1x3",
+      "colorId": "sky",
+      "x": 24,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000064",
+      "typeId": "brick-1x4",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 0,
+      "z": 28,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000065",
+      "typeId": "brick-1x4",
+      "colorId": "cream",
+      "x": 3,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 1
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000066",
+      "typeId": "brick-2x3",
+      "colorId": "coral",
+      "x": 4,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000067",
+      "typeId": "brick-2x4",
+      "colorId": "sun",
+      "x": 8,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000068",
+      "typeId": "tall-1x1",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000069",
+      "typeId": "tall-1x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000070",
+      "typeId": "tall-2x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000071",
+      "typeId": "roof-1x2",
+      "colorId": "sky",
+      "x": 24,
+      "y": 1,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000072",
+      "typeId": "roof-2x2",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 2,
+      "z": 0,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000073",
+      "typeId": "brick-1x1",
+      "colorId": "cream",
+      "x": 0,
+      "y": 2,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000074",
+      "typeId": "brick-1x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 2,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000075",
+      "typeId": "brick-1x3",
+      "colorId": "sun",
+      "x": 8,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000076",
+      "typeId": "brick-1x4",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000077",
+      "typeId": "brick-2x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000078",
+      "typeId": "brick-2x3",
+      "colorId": "mint",
+      "x": 20,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000079",
+      "typeId": "brick-2x4",
+      "colorId": "sky",
+      "x": 24,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000080",
+      "typeId": "tall-1x1",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 1,
+      "z": 4,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000081",
+      "typeId": "tall-1x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 1,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000082",
+      "typeId": "tall-2x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 1,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000083",
+      "typeId": "roof-1x2",
+      "colorId": "sun",
+      "x": 8,
+      "y": 1,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000084",
+      "typeId": "roof-2x2",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 2,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000085",
+      "typeId": "brick-1x1",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 2,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000086",
+      "typeId": "brick-1x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 2,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000087",
+      "typeId": "brick-1x3",
+      "colorId": "sky",
+      "x": 24,
+      "y": 1,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000088",
+      "typeId": "brick-1x4",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 1,
+      "z": 8,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000089",
+      "typeId": "brick-2x2",
+      "colorId": "cream",
+      "x": 0,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000090",
+      "typeId": "brick-2x3",
+      "colorId": "coral",
+      "x": 4,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000091",
+      "typeId": "brick-2x4",
+      "colorId": "sun",
+      "x": 8,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000092",
+      "typeId": "tall-1x1",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000093",
+      "typeId": "tall-1x2",
+      "colorId": "leaf",
+      "x": 16,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000094",
+      "typeId": "tall-2x2",
+      "colorId": "mint",
+      "x": 20,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000095",
+      "typeId": "roof-1x2",
+      "colorId": "sky",
+      "x": 24,
+      "y": 1,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000096",
+      "typeId": "roof-2x2",
+      "colorId": "lilac",
+      "x": 28,
+      "y": 2,
+      "z": 12,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000097",
+      "typeId": "brick-1x1",
+      "colorId": "cream",
+      "x": 0,
+      "y": 2,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000098",
+      "typeId": "brick-1x2",
+      "colorId": "coral",
+      "x": 4,
+      "y": 2,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000099",
+      "typeId": "brick-1x3",
+      "colorId": "sun",
+      "x": 8,
+      "y": 1,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    },
+    {
+      "blockId": "00000000-0000-4000-8000-000000000100",
+      "typeId": "brick-1x4",
+      "colorId": "apricot",
+      "x": 12,
+      "y": 1,
+      "z": 16,
+      "rotationQuarterTurns": 0
+    }
+  ]
+}
