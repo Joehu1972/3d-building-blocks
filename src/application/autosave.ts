@@ -65,6 +65,8 @@ export class Autosave {
   private readonly suspended = new Set<string>();
   private readonly deleted = new Set<string>();
   private readonly unsubscribe: () => void;
+  private readonly statusListeners = new Set<(workId: string, status: SaveStatus) => void>();
+  private readonly lastNotifiedStatus = new Map<string, SaveStatus>();
   private active: ActiveWrite | null = null;
   private saveSeq = 0;
   private disposed = false;
@@ -105,11 +107,20 @@ export class Autosave {
   async retry(workId: string): Promise<void> {
     const state = this.ensure(workId);
     state.status = 'unsaved';
+    this.emitStatus(workId);
     return this.flush(workId);
   }
 
   status(workId: string): SaveStatus {
     return this.states.get(workId)?.status ?? 'unsaved';
+  }
+
+  /** UI 保存状态订阅：只在 status 实际改变时通知，避免刷新时重复渲染。 */
+  subscribeStatus(listener: (workId: string, status: SaveStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
   }
 
   /** 从可靠磁盘代打开后初始化水位，避免把“刚读出即已保存”显示成暂未保存。 */
@@ -166,7 +177,10 @@ export class Autosave {
   resume(workId: string): void {
     this.suspended.delete(workId);
     const state = this.states.get(workId);
-    if (state && state.status !== 'saved') state.status = 'unsaved';
+    if (state && state.status !== 'saved') {
+      state.status = 'unsaved';
+      this.emitStatus(workId);
+    }
   }
 
   /** 删除成功后彻底丢弃该作品的排队、水位与迟到回执。 */
@@ -178,6 +192,7 @@ export class Autosave {
     }
     this.states.delete(workId);
     this.suspended.delete(workId);
+    this.lastNotifiedStatus.delete(workId);
     this.deleted.add(workId);
     const index = this.queue.indexOf(workId);
     if (index >= 0) this.queue.splice(index, 1);
@@ -212,6 +227,7 @@ export class Autosave {
     if (state.debounceTimer !== null) this.clock.clear(state.debounceTimer);
     state.debounceTimer = this.clock.set(AUTOSAVE_DEBOUNCE_MS, () => this.onDue(workId));
     state.status = 'saving';
+    this.emitStatus(workId);
   }
 
   private onDue(workId: string): void {
@@ -245,6 +261,7 @@ export class Autosave {
     state.inFlight = true;
     state.status = 'saving';
     state.queuedSnapshot = null;
+    this.emitStatus(workId);
     let settle!: () => void;
     const done = new Promise<void>((resolve) => {
       settle = resolve;
@@ -327,6 +344,7 @@ export class Autosave {
     state.pendingSince = null;
     const index = this.queue.indexOf(workId);
     if (index >= 0) this.queue.splice(index, 1);
+    this.emitStatus(workId);
     for (const waiter of state.waiters.splice(0)) waiter.reject(error);
   }
 
@@ -356,10 +374,20 @@ export class Autosave {
       this.queue.includes(workId);
     if (busy) {
       state.status = 'saving';
+      this.emitStatus(workId);
       return;
     }
     if (this.coversNow(workId)) state.status = 'saved';
     else if (state.status !== 'unsaved') state.status = 'unsaved';
+    this.emitStatus(workId);
+  }
+
+  private emitStatus(workId: string): void {
+    const state = this.states.get(workId);
+    if (!state) return;
+    if (this.lastNotifiedStatus.get(workId) === state.status) return;
+    this.lastNotifiedStatus.set(workId, state.status);
+    for (const listener of [...this.statusListeners]) listener(workId, state.status);
   }
 
   private coversNow(workId: string): boolean {

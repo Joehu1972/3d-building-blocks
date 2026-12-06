@@ -52,6 +52,7 @@
       @change="onSettingsChange"
       @close="showSettings = false"
     />
+    <text v-if="runtimeBadge" class="runtime-badge">{{ runtimeBadge }}</text>
   </view>
 </template>
 
@@ -68,6 +69,8 @@ import type { Insets } from '../../features/editor/layout.js';
 import { chooseLayout } from '../../features/editor/layout.js';
 import { createUiState, reduceUi } from '../../features/editor/ui-state.js';
 import type { UiIntent, UiState } from '../../features/editor/ui-state.js';
+import { applySceneUiMessage } from '../../features/editor/scene-sync.js';
+import type { SceneUiExpectation, SceneUiMessage } from '../../features/editor/scene-sync.js';
 import { Feedback, appSettings } from '../../features/feedback/feedback.js';
 import type { AppSettings, FeedbackEvent } from '../../features/feedback/feedback.js';
 import { shellRuntime } from '../../features/runtime.js';
@@ -101,6 +104,8 @@ const scenePacket = ref<Record<string, any> | undefined>(undefined);
 const pulse = ref(0);
 const companion = ref<'idle' | 'happy'>('idle');
 const notice = ref('');
+const runtimeSettled = ref(false);
+const runtimeError = ref('');
 let sequence = 0;
 const unsubscribers: Array<() => void> = [];
 const audio = createLocalAudioSink();
@@ -147,6 +152,21 @@ const sceneStyle = computed(() => ({
   width: `${layout.value.sceneRect.width}px`,
   height: `${layout.value.sceneRect.height}px`,
 }));
+
+/**
+ * 状态区分：内存 Session（H5/无插件）必须显式标注为降级，不能显示成原生通过；
+ * 原生 Session 若仍使用内存存储，也要说明重启后作品不保留。
+ */
+const runtimeBadge = computed(() => {
+  const status = runtimeRef.value?.describe();
+  if (!status) return '';
+  if (!runtimeSettled.value) return '运行时准备中…';
+  if (runtimeError.value) return `运行时未就绪：${runtimeError.value}`;
+  if (status.session.kind === 'in-memory') {
+    return '内存检查点（降级，非原生 G0）';
+  }
+  return status.storage === 'memory' ? '原生检查点 · 内存存储（重启不保留）' : '原生检查点';
+});
 
 function measureLayout(): void {
   try {
@@ -447,6 +467,22 @@ async function onIntent(intent: UiIntent): Promise<void> {
     case 'RemoveSelected':
       await runRuntimeEdit({ kind: 'Remove', blockId: ui.value.selectedBlockId ?? undefined });
       break;
+    case 'Select': {
+      // 预恢复继续位置时，把逻辑侧已选块同步给场景输入状态；不产生编辑。
+      const runtime = runtimeRef.value;
+      const workId = currentWorkId.value;
+      if (runtime && workId) {
+        try {
+          const block = runtime
+            .state(workId)
+            .document.blocks.find((candidate) => candidate.blockId === intent.blockId);
+          if (block) sendScene('select', { block });
+        } catch {
+          // 作品已关闭时忽略迟到选择。
+        }
+      }
+      break;
+    }
     default:
       break;
   }
@@ -460,8 +496,40 @@ function onPageChange(next: number): void {
   page.value = next;
 }
 
+/**
+ * 场景选中/模式回送：先核对 session/authority/view/work，再只改 UI 状态。
+ * 不调用 Works、不写 blocks；Works 仍是唯一编辑权威。
+ */
+function applySceneUi(message: SceneUiMessage): void {
+  const runtime = runtimeRef.value;
+  const workId = currentWorkId.value;
+  if (!runtime || !workId) return;
+  const lease = runtime.lease();
+  const expectation: SceneUiExpectation = {
+    processSessionId: lease.processSessionId,
+    authorityEpoch: lease.authorityEpoch,
+    viewEpoch: runtime.viewEpoch(),
+    workId,
+  };
+  const result = applySceneUiMessage(ui.value, message, expectation, (blockId) => {
+    try {
+      return runtime.state(workId).document.blocks.find((block) => block.blockId === blockId) ?? null;
+    } catch {
+      return null;
+    }
+  });
+  if (!result.applied) return;
+  ui.value = result.state;
+  // 选择/模式属于继续偏好，不是作品编辑：只推进 prefsSeq，不改 workRev/历史。
+  persistPrefs();
+}
+
 function onSceneMessage(payload: unknown): void {
-  const message = payload as { kind?: string; reason?: string; patch?: Partial<ResumePrefs> };
+  const message = payload as {
+    kind?: string;
+    reason?: string;
+    patch?: Partial<ResumePrefs>;
+  };
   switch (message.kind) {
     case 'edit-request':
       void submitSceneRequest(payload as unknown as EditRequest);
@@ -472,6 +540,10 @@ function onSceneMessage(payload: unknown): void {
         const workId = currentWorkId.value;
         if (runtime && workId) void runtime.updatePrefs(workId, message.patch).catch(() => undefined);
       }
+      break;
+    case 'block-selected':
+    case 'input-mode':
+      applySceneUi(payload as SceneUiMessage);
       break;
     case 'view-ready':
       resendSnapshot();
@@ -541,9 +613,24 @@ function teardown(): void {
   }
 }
 
-onLoad(() => {
+function syncRuntime(): void {
   runtimeRef.value = shellRuntime();
   runtimeReady.value = runtimeRef.value !== null;
+  if (!runtimeRef.value) return;
+  void runtimeRef.value
+    .whenReady()
+    .then(() => {
+      runtimeSettled.value = true;
+    })
+    .catch((error: unknown) => {
+      runtimeError.value = error instanceof Error ? error.message : String(error);
+      runtimeSettled.value = true;
+      notice.value = `本机运行时初始化失败：${runtimeError.value}`;
+    });
+}
+
+onLoad(() => {
+  syncRuntime();
   measureLayout();
   if (runtimeRef.value) bindRuntime(runtimeRef.value);
   bindLifecycle();
@@ -556,8 +643,7 @@ onLoad(() => {
 });
 
 onShow(() => {
-  runtimeRef.value = shellRuntime();
-  runtimeReady.value = runtimeRef.value !== null;
+  syncRuntime();
   void refreshList();
 });
 
@@ -659,5 +745,19 @@ defineExpose({ onIntent, onCreate, onOpen, leaveEditor, onLayoutChanged });
   color: #4a3b2a;
   font-size: 15px;
   line-height: 48px;
+}
+.runtime-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 40;
+  max-width: 60%;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(61, 51, 40, 0.72);
+  color: #fff8ea;
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
 }
 </style>

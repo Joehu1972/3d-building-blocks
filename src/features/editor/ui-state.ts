@@ -182,6 +182,49 @@ export function createUiState(options: CreateUiStateOptions = {}): UiState {
   });
 }
 
+/**
+ * 场景回送选中：场景是选中/输入模式的直接来源，但本函数只改 UI 状态，
+ * 不执行规则、不写 blocks、不产生修订/历史；Works 仍是唯一编辑权威。
+ */
+export function applySceneSelection(state: UiState, block: BlockRecord): UiState {
+  return derive({
+    ...state,
+    mode: 'edit',
+    previousBuildMode: 'edit',
+    selected: block,
+    selectedBlockId: block.blockId,
+    moving: false,
+    moveOrigin: null,
+    pendingCandidate: false,
+  });
+}
+
+/**
+ * 场景回送输入模式。移动状态单独传入，避免 MoveReady/Selected 都映射为 edit 时
+ * 把“拿起”提示错误地清掉；Observe 下强制退出移动并禁用工具。
+ */
+export function applySceneMode(state: UiState, mode: UiMode, moving = state.moving): UiState {
+  if (mode === 'observe') {
+    const previousBuildMode: BuildMode =
+      state.mode === 'edit' ? 'edit' : state.mode === 'place' ? 'place' : state.previousBuildMode;
+    return derive({
+      ...state,
+      mode: 'observe',
+      previousBuildMode,
+      pendingCandidate: false,
+      moving: false,
+      moveOrigin: null,
+    });
+  }
+  return derive({
+    ...state,
+    mode,
+    previousBuildMode: mode,
+    moving,
+    moveOrigin: moving ? state.moveOrigin : null,
+  });
+}
+
 function selectBlock(state: UiState, block: BlockRecord): UiState {
   return derive({
     ...state,

@@ -20,11 +20,15 @@
     "src/adapters/render/instances.ts",
     "src/adapters/storage/codec.ts",
     "src/adapters/storage/migration.ts",
+    "src/adapters/storage/memory.ts",
     "src/adapters/storage/repository.ts",
     "src/config/**/*.ts",
     "src/diagnostics/**/*.ts",
     "src/features/editor/ui-state.ts",
+    "src/features/editor/scene-sync.ts",
     "src/features/editor/layout.ts",
+    "src/features/session-backend.ts",
+    "src/features/runtime-assembly.ts",
     "src/features/content/island.ts",
     "src/features/feedback/feedback.ts"
   ]

@@ -36,7 +36,11 @@
 
 ## 实现边界
 
-- `src/features/runtime.ts` 是根页面壳的唯一注入端口；原生 Session/Works/Autosave/Library 的
-  具体装配由 T10 运行时调用 `installShellRuntime` 安装。H5/type-check 不直接 import UTS。
-- 未安装运行时，页面如实显示“本机运行时未连接”，不伪造作品、编辑成功或保存水位。
+- `src/features/runtime.ts` 是根页面壳的唯一注入端口；`src/features/runtime-assembly.ts`
+  把 Session 接入 Works/Autosave/Library，`src/adapters/uni/runtime-boot.ts` 在
+  `src/main.ts` 启动时安装。H5/type-check 不直接 import UTS。
+- 有 Android `block-runtime` 插件时为原生进程内检查点；H5/无插件时降级为内存 Session，
+  页面徽标明确显示“内存检查点（降级，非原生 G0）”，不伪造原生结果、作品持久化或保存水位。
+- 场景 `block-selected`/`input-mode` 现经既有信封回送 `features/editor/scene-sync.ts`，
+  只更新 UI 模式/选中；`Works` 仍是唯一编辑权威。真机拾取/四布局闭环仍未执行。
 - 声音素材与正式反馈按计划留 T16；当前 accepted 事件链只用无声视觉占位验证。

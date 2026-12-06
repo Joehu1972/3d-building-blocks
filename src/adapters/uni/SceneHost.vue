@@ -275,7 +275,7 @@ export default {
       if (effect.kind === 'Cancel') {
         this.api.clearPresented();
         this.api.setMoveSource(null);
-        this.emit({ kind: 'gesture-cancelled', reason: effect.reason });
+        this.emit({ kind: 'gesture-cancelled', envelope: this.envelope, reason: effect.reason });
         return;
       }
       if (effect.kind === 'Submit') {
@@ -283,7 +283,13 @@ export default {
         return;
       }
       if (effect.kind === 'Select') {
-        this.emit({ kind: 'block-selected', blockId: effect.blockId });
+        // 回送完整信封，逻辑侧据此拒绝旧 view/work/authority 的迟到选择。
+        this.emit({
+          kind: 'block-selected',
+          envelope: this.envelope,
+          blockId: effect.blockId,
+          block: this.inputState ? this.inputState.selectedBlock : null,
+        });
         return;
       }
       if (effect.kind === 'Camera') {
@@ -292,7 +298,7 @@ export default {
         return;
       }
       if (effect.kind === 'Mode') {
-        this.emit({ kind: 'input-mode', mode: effect.mode });
+        this.emit({ kind: 'input-mode', envelope: this.envelope, mode: effect.mode });
       }
     },
     updatePreview(effect) {
@@ -393,13 +399,26 @@ export default {
         },
       });
     },
-    initInput(prefs, envelope) {
+    initInput(prefs, envelope, document) {
       if (!this.api) return;
       this.material = prefs && prefs.material ? prefs.material : null;
       this.api.setMaterial(this.material);
-      const mode = BUILD_MODES[prefs && prefs.mode ? prefs.mode : 'place'] || 'MaterialReady';
+      // 继续位置里的选中块也随快照进入场景输入状态，避免重开作品后 UI/场景不一致。
+      let selectedBlock = null;
+      if (
+        prefs &&
+        typeof prefs.selectedBlockId === 'string' &&
+        document &&
+        Array.isArray(document.blocks)
+      ) {
+        selectedBlock = document.blocks.find((block) => block.blockId === prefs.selectedBlockId) || null;
+      }
+      const prefMode = prefs && prefs.mode ? prefs.mode : 'place';
+      const mode = selectedBlock && prefMode === 'edit' ? 'Selected' : BUILD_MODES[prefMode] || 'MaterialReady';
       this.inputState = this.api.createInputState(mode, {
         workId: envelope && envelope.workId ? envelope.workId : '',
+        selectedBlock,
+        material: this.material,
       });
     },
     onHostPacket(packet) {
@@ -412,7 +431,7 @@ export default {
         const prefs = packet.resumePrefs;
         if (document && prefs) {
           this.api.activate(document, prefs);
-          this.initInput(prefs, packet.envelope);
+          this.initInput(prefs, packet.envelope, document);
         }
         return;
       }

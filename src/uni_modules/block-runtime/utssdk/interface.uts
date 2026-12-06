@@ -35,6 +35,18 @@ export type CheckpointPayload = {
   result: string
 }
 
+/**
+ * 同进程恢复副本：只含逻辑侧快照字段，不含结果索引/请求身份。
+ * 逻辑运行时启动时经 listCheckpoints 取回已打开作品；不写磁盘。
+ */
+export type CheckpointSnapshot = {
+  workId: string
+  document: string
+  resumePrefs: string
+  prefsSeq: number
+  history: string
+}
+
 /** 超时查询结果：status 为 found / unknown / expired。 */
 export type CheckpointQueryResult = {
   status: string
@@ -59,6 +71,9 @@ export function checkpoint(lease: LeasePayload, payload: CheckpointPayload): voi
 
 /** 按原 requestId 查询已保存结果；结果索引按 process/work/request 保留。 */
 export function queryCheckpoint(lease: LeasePayload, workId: string, requestId: string): CheckpointQueryResult
+
+/** 同进程逻辑重建：返回当前进程内所有已打开作品的检查点副本（只读、不含磁盘）。 */
+export function listCheckpoints(): Array<CheckpointSnapshot>
 
 /** 逻辑运行时退出：旧租约不再有效。 */
 export function releaseLease(lease: LeasePayload): void

@@ -14,7 +14,7 @@
 | 计划 §1 + 各任务 Files 的范围内路径 | 71/71 存在；T01–T13/T16 无“计划要求但未建”的实现文件 |
 | T14/T15/T17 文档与 `runs/` | 未创建（超出本次范围，未执行） |
 | 确认并修复的明确缺陷 | 5 项（高 1、中 3、低/中 1） |
-| 未修复的接线/证据缺口 | 2 项接线缺口 + 原生/设备证据未执行（见 §7） |
+| 接线缺口 | 2 项已在本次复核后完成代码层接线（原生/真机验证未执行，见 §7.2/§11）；原生/设备证据仍未执行 |
 | 测试真实性 | 23 个测试文件、204/204 通过、0 skipped、0 todo；未发现空断言或跳过 |
 | 禁用项 | 修复 1 项构建产物 CDN 运行时请求；其余扫描项通过（见 §6） |
 | H5 冒烟 | 首页可加载、无页面异常；仅 `/favicon.ico` 404；修复后外部网络请求 0（见 §8） |
@@ -150,7 +150,7 @@
 | 手机分页不缩小触点 | 符合 | 手机 itemsPerPage 少于平板，minTarget/trayItemSize 仍为 48 |
 | 待放/改积木/观察状态语义 | 符合（纯逻辑） | EnterEdit 收候选、MoveSelected→Cancel 保留选择、观察退出恢复 previousBuildMode |
 | 托盘短标签 | **修复后符合** | 原实现把尺寸段整体当宽度，显示 `砖1x2×undefined`（D3）；现为 `砖1×2` 等，新增测试 |
-| 集成壳选中/移动接线 | **存在缺口（未修复）** | 见 U2：场景 `block-selected`/`input-mode` 未回送 UI，且没有发起 `select` 的路径 |
+| 集成壳选中/移动接线 | **已接线（原生/真机验证未执行）** | 见 U2/§11：场景 `block-selected`/`input-mode` 带既有信封回送，`scene-sync.ts` 只改 UI 状态；`activate` 时从 `prefs.selectedBlockId` 恢复场景选中。真机拾取闭环仍未执行 |
 | fixtures 确定性 | 符合 | 重跑 `npm run fixtures` 字节不变；SHA-256 与 `performance-protocol.md` 一致 |
 | report 分位/incomplete | 符合 | `ceil(p*n)-1`；临时合成数据验证 system-present 满 60s+1 长帧→pending-closure，仅 raf-helper→incomplete（未写入仓库、非设备数据） |
 
@@ -208,12 +208,12 @@
 | D4 | 中 | `src/application/autosave.ts` | 保存进行中调用 `flush` 会把同一快照排入 `queuedSnapshot`；回执已覆盖当前状态后该队列未清，`status` 永久停在 `saving`，UI 显示“保存中”而实际已可靠保存 | 回执应用后，若 `queuedSnapshot` 已被水位覆盖则清空 | 新增“in-flight flush 回执后回到 saved”测试；复现脚本确认修复后 `saved`、queued=false |
 | D5 | 中 | `src/adapters/render/scene.ts` | `ensureBoard` 在每次 `activate`/替换时重建地面与网格，但只从场景移除不 dispose；`dispose` 也未释放，形成几何/材质泄漏（T07 资源寿命要求） | 新增 `disposeBoard()`，遍历释放地面/网格几何与材质；`ensureBoard` 与 `dispose` 共用 | 代码路径证据：每次 activate 都会新建 `PlaneGeometry`/`MeshLambertMaterial`/`GridHelper`，修复后旧对象先释放；真机资源计数仍待 T14 |
 
-### 7.2 未修复（接线/证据缺口，不计入已修复缺陷）
+### 7.2 接线/证据缺口状态（U1/U2 已于复核后接线）
 
-| ID | 严重度 | 缺口 | 原因/影响 | 后续 |
+| ID | 严重度 | 状态与缺口 | 原因/影响 | 后续 |
 | --- | --- | --- | --- | --- |
-| U1 | 中 | `installShellRuntime` 未被任何生产代码调用；没有把 UTS `Session` 装配成 `Works/Autosave/Library` 的运行时适配 | H5 无 UTS，本机显示“本机运行时未连接”属预期（任务允许）；但真实 APK 也需要这层适配才能创建/打开作品。未修复是因为它依赖未取证的 UTS Session 形态，属 T10 原生运行时接线而非本次可验证缺陷 | T02 编译取证后补 Session 适配与启动装配 |
-| U2 | 中/高（T12 集成） | `SceneHost` 发出 `block-selected`/`input-mode`/`gesture-cancelled`，但 `pages/index/index.vue` 的 `onSceneMessage` 未处理；页面也未发送 `select` 包，`prefs.selectedBlockId` 未传给场景输入状态 | 纯 `ui-state` 测试通过，但集成壳中“改积木→点块选中→拿起/改色/转块/拆除”路径在源码层未接通；编辑器当前只有安装运行时后才可达，故未在 H5 暴露。修复需要新增拾取/选择交互接线与真机序列，超出“只修明确缺陷、不扩大范围”的本次边界 | 作为 T12 真机闭环前的接线项，在 APK 环境补齐并记录序列 |
+| U1 | 中 | **已接线（原生/真机验证未执行）**：新增 `session-backend.ts`（native/in-memory 纯选择与适配）、`runtime-assembly.ts`（把 Session 接入 Works/Autosave/Library）、`runtime-boot.ts`，并由 `src/main.ts` 启动安装；H5/无插件降级为内存 Session，UI 显示“内存检查点（降级，非原生 G0）” | 原缺口是 `installShellRuntime` 无生产调用、UTS Session 未装配。现在装配选择与内存降级均有纯逻辑测试；原生适配只按 `interface.uts` 调用 `acquireLease/checkpoint/queryCheckpoint/listCheckpoints`，不把未编译的 UTS 当已验证 | 真实 APK 的 UTS 编译、同进程恢复、强杀与租约序列仍未执行；原生存储适配尚未接线，当前工作区使用内存 Repository（重启不保留），不能据此声称 G0/G1 通过 |
+| U2 | 中/高（T12 集成） | **已接线（原生/真机验证未执行）**：`SceneHost` 的 `block-selected`/`input-mode`/`gesture-cancelled` 带既有信封回送；新增 `scene-sync.ts` 校验 session/authority/view/work 后只改 `ui-state`，页面 `onSceneMessage` 已处理，`activate` 时从 `prefs.selectedBlockId` 恢复场景选中；`Select` 意图可回送 `select` 包 | 原缺口是场景选择/模式未回送逻辑侧 UI，集成壳的“点块选中→改色/转块/拿起/拆除”提示可能不一致。现在 UI 只消费状态，不写 blocks；Works 仍是唯一编辑权威 | 真机拾取/移动/四布局闭环及 G1 序列仍未执行；H5/纯测试通过不能替代 APK 证据 |
 | U3 | — | UTS 编译、Android `fsync/rename/dirsync`、WebGL2、同进程检查点、强杀恢复均未执行 | 本机无 HBuilderX/JDK/设备；继续按 `native-spike.md`/`storage-cases.md` 标“未执行” | 由所有者/协调者安排环境后补证 |
 | U4 | — | `docs/validation/runs/`、`engineering-decision.md`、child 文档、`release.md` 不存在 | T14/T15/T17 超出本次范围，且这些关口需要真实设备/儿童/APK | 后续任务创建，不得用本次文档替代 |
 
@@ -244,9 +244,51 @@
 | T16 APK 内音频/资产/离线首装/减弱动效 | **部分未执行** | H5 构建与纯测试通过；APK 行为未取证 |
 | T17/G4 签名离线 APK/升级保档/权限备份 | **未执行** | 超出本次范围；无 APK/release 记录 |
 
-## 10. 最终状态
+## 10. 复核当时状态（历史）
 
-- 修复后验证：`npm run test:rules` 204/204（0 skipped）、`npm run type-check` 退出 0、`npm run build:h5` 退出 0、`npm run build:render` 退出 0 且两次产物哈希一致、`npm run fixtures` 退出 0 且字节不变、`git diff --check` 退出 0。
+- 复核时验证：`npm run test:rules` 204/204（0 skipped）、`npm run type-check` 退出 0、`npm run build:h5` 退出 0、`npm run build:render` 退出 0 且两次产物哈希一致、`npm run fixtures` 退出 0 且字节不变、`git diff --check` 退出 0。
 - 提交信息：`chore: verify plan coverage and fix review findings`（提交后的最终 HEAD 以 `git log -1` 为准）。
 - 工作区：提交后应为 clean；未 push、未开 PR，未修改产品规格/License/源模板。
-- 本记录新增的文件：`docs/validation/review.md`、`docs/validation/h5-smoke.png`、`src/config/offline-css.ts`；其余为缺陷修复与测试补充。历史验证文档未被删除或改写结论。
+- 复核时新增的文件：`docs/validation/review.md`、`docs/validation/h5-smoke.png`、`src/config/offline-css.ts`；其余为缺陷修复与测试补充。历史验证文档未被删除或改写结论。
+- 后续接线修复（U1/U2）与最新计数见 §11。
+
+## 11. 复核后接线修复（U1/U2）
+
+- 日期：2026-12-07；分支 `Joehu1972/docs-approved-3d-block`；工作区 `D:/project/orca/workspaces/3d-building-blocks/firefish`。
+- 提交信息：`fix: wire native session and scene-to-UI state`（确切 SHA 以 `git log -1` 为准）。
+- 结论：U1/U2 已在代码层接线，原生编译/真机验证未执行；本记录不声称 G0/G1/G2/G3/G4 任一关口通过。
+
+### 11.1 U1：UTS Session 装配
+
+| 改动 | 说明 |
+| --- | --- |
+| `src/features/session-backend.ts` | 新增 `selectSessionBackend` 纯选择函数：仅 Android 且 `block-runtime` 插件可解析时返回 `native`，否则 `in-memory` 并带 `degraded`；`createNativeSession` 按 `interface.uts` 同名原语做 JSON 适配；`createMemorySession` 保留同进程检查点/结果索引与旧租约 `expired` 语义 |
+| `src/features/runtime-assembly.ts` | 把 `Session` 实际构造成 `Works + Autosave + Library`，封装 `ShellRuntime`；初始化失败/未就绪可通过 `describe()` 与 `whenReady()` 区分 |
+| `src/adapters/uni/runtime-boot.ts`、`src/main.ts` | 启动时解析平台/原生插件并 `installShellRuntime`；H5/无插件降到内存 Session，不再显示“未连接”而是明确降级徽标 |
+| `src/adapters/storage/memory.ts` | 仅用于本次可运行装配的内存 Repository；不冒充 Android 双代可靠存储，重启不保留作品 |
+| `src/application/autosave.ts` | 新增只读 `subscribeStatus`，让 UI 保存状态随真实回执变化；不改变保存水位语义 |
+| `src/uni_modules/block-runtime/utssdk/interface.uts`、`app-android/index.uts` | 最小增量：新增只读 `listCheckpoints()` 与 `CheckpointSnapshot`，供同进程逻辑重建取回已打开作品；UTS 仍未编译/未运行 |
+
+### 11.2 U2：场景选中/模式回送 UI
+
+| 改动 | 说明 |
+| --- | --- |
+| `src/features/editor/ui-state.ts` | 新增 `applySceneSelection`/`applySceneMode`：只更新 UI 模式、选中、工具可用性，不调用 Works、不写 blocks |
+| `src/features/editor/scene-sync.ts` | 新增 `applySceneUiMessage`：核对既有信封的 `protocolVersion`/`processSessionId`/`authorityEpoch`/`viewEpoch`/`workId`；不匹配返回 `stale-session`/`stale-view`/`stale-work` 并保持原状态；`modeEpoch` 不作为门控，因为场景本身是模式来源 |
+| `src/adapters/uni/SceneHost.vue` | `block-selected`/`input-mode`/`gesture-cancelled` 回送既有 `envelope`；`activate` 时从 `prefs.selectedBlockId` 与文档恢复场景选中 |
+| `src/pages/index/index.vue` | `onSceneMessage` 处理 `block-selected`/`input-mode`，经 `scene-sync` 后只写 `ui-state` 并持久化继续偏好（prefsSeq，不进 workRev/历史）；`Select` 意图可把选中块回送场景 |
+
+消息契约增量：只给已有场景→逻辑侧消息附加既有 `Envelope` 字段，未新增协议版本/消息类型，未改变 T06 信封核对顺序与 T09 输入状态机语义。场景回送只改 UI，不产生 `EditCommand`、不递增 `workRev`、不产生编辑历史。
+
+### 11.3 本次验证与边界
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run test:rules` | **213/213 通过，0 skipped，0 todo**（204 既有 + 9 新增：runtime-assembly 5、scene-ui 4） |
+| `npm run type-check` | 退出 0 |
+| `npm run build:h5` | 退出 0，`DONE Build complete.` |
+| `npm run build:render` | 退出 0，产物 `artifactSha256=52e3859a592db0346dcc2156f90b595ca9285e6113d867a2840165f594824ad0`（与复核基线一致） |
+| `git diff --check` | 干净 |
+| H5 无头冒烟（本次，仅 H5） | `dist/build/h5` 静态服务 + headless Chrome 加载首页：作品列表为空、无页面异常、显示“内存检查点（降级，非原生 G0）”徽标；未点击新建/编辑，非原生证据 |
+
+验证边界：本机没有 HBuilderX/JDK/设备。`interface.uts`/`app-android/index.uts` 的 `listCheckpoints` 与原生 Session 调用面**未编译、未运行**；同进程重建/强杀/租约序列、APK 内桥接、WebGL2 与场景拾取闭环均**未执行**。内存 Session/Repository 的通过不是原生 G0 或 G1 证据；原生存储适配仍未接线，APK 工作区重启不保留作品是当前明确边界。

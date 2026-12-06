@@ -21,14 +21,14 @@ import ReentrantLock from "java.util.concurrent.locks.ReentrantLock"
 import UUID from "java.util.UUID"
 import Os from "android.system.Os"
 import OsConstants from "android.system.OsConstants"
-import { NativeProbe, LeasePayload, CheckpointPayload, CheckpointQueryResult, ReliableWriteResult, StorageFileRequest, StorageDeleteRequest, StorageWriteResult } from "../interface.uts"
+import { NativeProbe, LeasePayload, CheckpointPayload, CheckpointQueryResult, CheckpointSnapshot, ReliableWriteResult, StorageFileRequest, StorageDeleteRequest, StorageWriteResult } from "../interface.uts"
 
 const processSessionId: string = UUID.randomUUID().toString()
 const hostPid: number = Process.myPid()
 let authorityEpoch: number = 0
 
 const memory = new Map<string, string>()
-const checkpoints = new Map<string, string>()
+const checkpoints = new Map<string, CheckpointSnapshot>()
 const results = new Map<string, string>()
 const workLocks = new Map<string, ReentrantLock>()
 const workQueueDepth = new Map<string, number>()
@@ -238,11 +238,27 @@ export function checkpoint(lease: LeasePayload, payload: CheckpointPayload): voi
   const lock = workLock(payload.workId)
   lock.lock()
   try {
-    checkpoints.set(checkpointKey(payload.workId), payload.workId + "|" + payload.document + "|" + payload.resumePrefs + "|" + payload.prefsSeq.toString() + "|" + payload.history)
+    const snapshot: CheckpointSnapshot = {
+      workId: payload.workId,
+      document: payload.document,
+      resumePrefs: payload.resumePrefs,
+      prefsSeq: payload.prefsSeq,
+      history: payload.history
+    }
+    checkpoints.set(checkpointKey(payload.workId), snapshot)
     results.set(resultKey(payload.workId, payload.requestId), payload.result)
   } finally {
     lock.unlock()
   }
+}
+
+/** 同进程逻辑重建用：只读副本，按作品各返回一份，不暴露结果索引。 */
+export function listCheckpoints(): Array<CheckpointSnapshot> {
+  const collected = new Array<CheckpointSnapshot>()
+  checkpoints.forEach((value: CheckpointSnapshot) => {
+    collected.push(value)
+  })
+  return collected
 }
 
 export function queryCheckpoint(lease: LeasePayload, workId: string, requestId: string): CheckpointQueryResult {
