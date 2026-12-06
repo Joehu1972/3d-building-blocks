@@ -13,11 +13,18 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue';
+import { blockedProbeReport, runProbeSequence } from './probe.js';
+import type { ProbeEnvironment } from './probe.js';
+import type { ProbePort } from '../../ports/probe.js';
 
 /**
  * renderjs 场景宿主：普通页面保持 <script setup>，本组件单独使用 Options API，
  * 以便 renderjs 通过 ownerInstance.callMethod('onViewMessage', envelope) 进入逻辑侧。
  * 视图只消费快照、上报语义消息，不持有作品权威，也不直接写 blocks。
+ *
+ * T02 原生探针装配：逻辑侧解析 block-runtime 并执行固定七步探针；
+ * 视图侧只提供真实 getContext('webgl2') 能力。本机无 HBuilderX/JDK/设备，
+ * 探针的“已通过”永远不来自本文件的静态存在，见 docs/validation/native-spike.md。
  */
 export default defineComponent({
   name: 'SceneHost',
@@ -25,17 +32,67 @@ export default defineComponent({
     /** 逻辑侧受观察信封；每次递增 messageSeq，不依赖相同对象赋值触发通知。 */
     packet: { type: Object, default: null },
   },
-  emits: ['view-message', 'render-error'],
+  emits: ['view-message', 'render-error', 'probe-result'],
   data() {
-    return { renderError: '' };
+    return {
+      renderError: '',
+      viewCapabilities: { webgl2: null as boolean | null },
+    };
   },
   methods: {
     onViewMessage(envelope: unknown): void {
+      const message = (envelope ?? {}) as {
+        kind?: string;
+        capabilities?: { webgl2?: boolean };
+      };
+      if (message.kind === 'native-probe-requested') {
+        void this.runNativeProbe();
+        return;
+      }
+      if (message.kind === 'view-ready' && message.capabilities) {
+        this.viewCapabilities = {
+          webgl2:
+            typeof message.capabilities.webgl2 === 'boolean' ? message.capabilities.webgl2 : null,
+        };
+      }
       this.$emit('view-message', envelope);
     },
     onRenderError(reason: string): void {
       this.renderError = reason;
       this.$emit('render-error', reason);
+    },
+    /** 逻辑侧探针端口：把 UTS 同步函数包成 Promise；插件不可用时返回 null。 */
+    nativeProbePort(): ProbePort | null {
+      try {
+        const bridge = uni as unknown as {
+          requireNativePlugin?: (name: string) => Record<string, (...args: any[]) => any> | null;
+        };
+        const native = bridge.requireNativePlugin ? bridge.requireNativePlugin('block-runtime') : null;
+        if (!native) return null;
+        return {
+          acquireProbe: async () => native.acquireProbe(),
+          putMemoryProbe: async (key: string, value: string) => {
+            native.putMemoryProbe(key, value);
+          },
+          getMemoryProbe: async (key: string) => native.getMemoryProbe(key),
+          writeReadProbe: async (payload: string) => native.writeReadProbe(payload),
+        };
+      } catch {
+        return null;
+      }
+    },
+    /**
+     * 执行固定七步探针并上报。组件本身无法证明“同进程逻辑重建”和“强杀宿主”，
+     * 因此这两步在这里只能是 blocked；真机须由原生测试入口补充证据。
+     */
+    async runNativeProbe(): Promise<unknown> {
+      const port = this.nativeProbePort();
+      const environment: ProbeEnvironment = { webgl2: this.viewCapabilities.webgl2 };
+      const report = port
+        ? await runProbeSequence(port, environment)
+        : blockedProbeReport('plugin-unavailable: block-runtime');
+      this.$emit('probe-result', report);
+      return report;
     },
   },
 });
@@ -76,6 +133,7 @@ export default {
       material: null,
       boundCanvas: null,
       handlers: null,
+      webgl2: null,
     };
   },
   mounted() {
@@ -129,6 +187,12 @@ export default {
         this.fail('render-root-missing');
         return;
       }
+      // T02 离线 WebGL2 探针：只认真实 getContext('webgl2')，失败明确报不支持，不暗退 WebGL1。
+      this.webgl2 = this.detectWebgl2();
+      if (this.webgl2 !== true) {
+        this.fail('webgl2-unsupported');
+        return;
+      }
       const canvas = document.createElement('canvas');
       canvas.className = 'scene-canvas';
       root.appendChild(canvas);
@@ -136,9 +200,22 @@ export default {
       Promise.resolve(this.api.prepare(canvas))
         .then(() => {
           this.bindInput();
-          this.emit({ kind: 'view-ready', viewEpoch: this.viewEpoch });
+          this.emit({
+            kind: 'view-ready',
+            viewEpoch: this.viewEpoch,
+            capabilities: { webgl2: this.webgl2 === true },
+          });
         })
         .catch((error) => this.fail(String(error && error.message ? error.message : error)));
+    },
+    detectWebgl2() {
+      try {
+        const probe = document.createElement('canvas');
+        const context = probe.getContext('webgl2');
+        return context !== null;
+      } catch (error) {
+        return false;
+      }
     },
     bindInput() {
       if (!this.canvas || this.boundCanvas === this.canvas) return;
@@ -411,6 +488,12 @@ export default {
         this.api.clearPresented();
         this.api.setMoveSource(null);
         this.dispatch({ kind: 'CommitResult', status: packet.status });
+        return;
+      }
+      if (kind === 'native-probe') {
+        // 逻辑侧执行原生探针；视图只报告真实 WebGL2 能力。
+        this.emit({ kind: 'native-probe-requested' });
+        return;
       }
     },
     disposeRender() {

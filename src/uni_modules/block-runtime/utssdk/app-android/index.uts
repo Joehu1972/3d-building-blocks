@@ -220,16 +220,6 @@ function commitPayload(
   }
 }
 
-export function acquireProbe(): NativeProbe {
-  return {
-    processSessionId: processSessionId,
-    authorityEpoch: authorityEpoch,
-    hostPid: hostPid,
-    filesDirAvailable: filesDirAvailable(),
-    durableWriteReadOk: false
-  }
-}
-
 export function acquireLease(): LeasePayload {
   globalLock.lock()
   try {
@@ -315,6 +305,28 @@ export function writeReadProbe(payload: string): ReliableWriteResult {
     return { sha256: actual, synced: true, replaced: true }
   } finally {
     globalLock.unlock()
+  }
+}
+
+/**
+ * T02 探针：宿主进程令牌 + 一次真实私有文件可靠写读。
+ * durableWriteReadOk 只有写/同步/替换/读回全部成功才为 true；
+ * 失败不抛出（探针仍要返回令牌），但绝不返回虚假成功。
+ */
+export function acquireProbe(): NativeProbe {
+  let durable = false
+  try {
+    const result = writeReadProbe("block-runtime-acquire-probe")
+    durable = result.synced && result.replaced
+  } catch (e) {
+    durable = false
+  }
+  return {
+    processSessionId: processSessionId,
+    authorityEpoch: authorityEpoch,
+    hostPid: hostPid,
+    filesDirAvailable: filesDirAvailable(),
+    durableWriteReadOk: durable
   }
 }
 

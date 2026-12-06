@@ -14,6 +14,7 @@
     "src/application/**/*.ts",
     "src/ports/**/*.ts",
     "src/adapters/uni/bridge.ts",
+    "src/adapters/uni/probe.ts",
     "src/adapters/render/candidates.ts",
     "src/adapters/render/input.ts",
     "src/adapters/render/instances.ts",
