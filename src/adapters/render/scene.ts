@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CATALOG, CATALOG_VERSION } from '../../domain/catalog.js';
 import type { BlockRecord, BoardSpec, ResumePrefs, ShapeDefinition, Vec3, WorkDocument } from '../../domain/types.js';
-import { applyCameraPose, boardCenter, createRenderCamera } from './camera.js';
+import { applyCameraPose, boardCenter, createRenderCamera, islandCamera, orbitCamera, panCamera, stepAzimuthCamera, zoomCamera } from './camera.js';
+import type { CameraPose } from './camera.js';
 import { Instances, SceneLifetime } from './instances.js';
 import type { InstanceMeshPort } from './instances.js';
 import { canRelease, resolveCandidate } from './candidates.js';
@@ -37,7 +38,20 @@ export interface ScenePlacement {
   setMoveSource(block: BlockRecord | null): void;
   setMaterial(material: PlacementMaterial | null): void;
   setEpochs(patch: Partial<CandidateEpochs>): void;
+  /** T09：观察手势与相机按钮的应用入口；调用前由输入层先 Cancel。 */
+  cameraPose(): CameraPose | null;
+  cameraCommand(action: CameraCommandName, delta?: ScreenPoint, factor?: number): CameraPose | null;
 }
+
+export type CameraCommandName =
+  | 'Orbit'
+  | 'Pinch'
+  | 'Pan'
+  | 'Left45'
+  | 'Right45'
+  | 'ZoomIn'
+  | 'ZoomOut'
+  | 'Island';
 
 export type PreviewOptions = Readonly<{
   excludeBlockId?: string | null;
@@ -93,6 +107,7 @@ export class Scene implements SceneView, ScenePlacement {
   private currentBoard: BoardSpec | null = null;
   private currentDocument: WorkDocument | null = null;
   private currentMaterial: PlacementMaterial | null = null;
+  private pose: CameraPose | null = null;
   private onResize: (() => void) | null = null;
 
   // T08 候选/呈现状态：只有真实 renderer.render 之后才推进 lastPresented。
@@ -191,7 +206,7 @@ export class Scene implements SceneView, ScenePlacement {
     this.clearPresented();
     this.setMoveSource(null);
     this.ensureBoard(document.board);
-    applyCameraPose(this.camera, prefs.camera, document.board);
+    this.pose = applyCameraPose(this.camera, prefs.camera, document.board);
     this.resize();
     this.instances.replace(document.blocks);
     this.lifetime.activate();
@@ -246,6 +261,7 @@ export class Scene implements SceneView, ScenePlacement {
     this.currentBoard = null;
     this.currentDocument = null;
     this.currentMaterial = null;
+    this.pose = null;
     this.onResize = null;
   }
 
@@ -336,6 +352,55 @@ export class Scene implements SceneView, ScenePlacement {
 
   setEpochs(patch: Partial<CandidateEpochs>): void {
     this.epochs = { ...this.epochs, ...patch };
+  }
+
+  cameraPose(): CameraPose | null {
+    return this.pose;
+  }
+
+  /**
+   * 相机按钮/观察手势：受目标/俯仰/距离约束；每次应用都清候选并提升 cameraEpoch，
+   * 不改作品、历史或落点。返回安全后的姿态，供逻辑侧保存偏好。
+   */
+  cameraCommand(action: CameraCommandName, delta?: ScreenPoint, factor?: number): CameraPose | null {
+    if (!this.camera || !this.currentBoard || !this.pose) return null;
+    const board = this.currentBoard;
+    const movement = delta ?? { x: 0, y: 0 };
+    let next = this.pose;
+    switch (action) {
+      case 'Orbit':
+        next = orbitCamera(next, movement, board);
+        break;
+      case 'Pan':
+        next = panCamera(next, movement, board);
+        break;
+      case 'Pinch':
+        next = zoomCamera(next, factor ?? 1, board);
+        next = panCamera(next, movement, board);
+        break;
+      case 'Left45':
+        next = stepAzimuthCamera(next, 1, board);
+        break;
+      case 'Right45':
+        next = stepAzimuthCamera(next, -1, board);
+        break;
+      case 'ZoomIn':
+        next = zoomCamera(next, 0.85, board);
+        break;
+      case 'ZoomOut':
+        next = zoomCamera(next, 1.18, board);
+        break;
+      case 'Island':
+        next = islandCamera(this.currentDocument, board);
+        break;
+      default:
+        return this.pose;
+    }
+    this.pose = applyCameraPose(this.camera, next, board);
+    this.epochs = { ...this.epochs, cameraEpoch: this.epochs.cameraEpoch + 1 };
+    this.clearPresented();
+    this.renderFrame();
+    return this.pose;
   }
 
   private projectWorld(world: Vec3): ScreenPoint | null {

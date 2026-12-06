@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import type { BoardSpec, ResumePrefs, Vec3 } from '../../domain/types.js';
+import type { BoardSpec, ResumePrefs, Vec3, WorkDocument } from '../../domain/types.js';
+import type { ScreenPoint } from './candidates.js';
 
 /** 相机约束：禁止地底、无限远与任意目标漂移。 */
 export type CameraLimits = Readonly<{
@@ -64,4 +65,89 @@ export function applyCameraPose(camera: PerspectiveCamera, pose: CameraPose, boa
   camera.lookAt(target);
   camera.updateProjectionMatrix();
   return safe;
+}
+
+/** 相机按钮步长：左右各 45°，与产品“四向重排后镜头按钮”一致。 */
+export const CAMERA_AZIMUTH_STEP = Math.PI / 4;
+
+/** 观察模式单指环绕：角度增量按屏幕逻辑单位，最终仍受俯仰/距离/目标约束。 */
+export function orbitCamera(pose: CameraPose, delta: ScreenPoint, board: BoardSpec): CameraPose {
+  return clampCameraPose(
+    {
+      ...pose,
+      azimuth: pose.azimuth + delta.x * 0.008,
+      elevation: pose.elevation - delta.y * 0.008,
+    },
+    board
+  );
+}
+
+/** 双指缩放：factor<1 拉近、>1 拉远；不改变目标点。 */
+export function zoomCamera(pose: CameraPose, factor: number, board: BoardSpec): CameraPose {
+  const safeFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  return clampCameraPose({ ...pose, distance: pose.distance * safeFactor }, board);
+}
+
+/** 双指平移：沿相机右/前方向水平移动目标点，垂直方向不离开场地。 */
+export function panCamera(pose: CameraPose, delta: ScreenPoint, board: BoardSpec): CameraPose {
+  const scale = pose.distance * 0.0016;
+  const rightX = Math.cos(pose.azimuth);
+  const rightZ = -Math.sin(pose.azimuth);
+  const forwardX = -Math.sin(pose.azimuth);
+  const forwardZ = -Math.cos(pose.azimuth);
+  const shiftX = -delta.x * rightX * scale + delta.y * forwardX * scale;
+  const shiftZ = -delta.x * rightZ * scale + delta.y * forwardZ * scale;
+  return clampCameraPose(
+    {
+      ...pose,
+      target: [pose.target[0] + shiftX, pose.target[1], pose.target[2] + shiftZ],
+    },
+    board
+  );
+}
+
+/** 按钮左右 45°：quarterTurns=1 顺时针，-1 逆时针；不改变距离/俯仰。 */
+export function stepAzimuthCamera(
+  pose: CameraPose,
+  quarterTurns: number,
+  board: BoardSpec
+): CameraPose {
+  return clampCameraPose(
+    { ...pose, azimuth: pose.azimuth + quarterTurns * CAMERA_AZIMUTH_STEP },
+    board
+  );
+}
+
+/** 回小岛：以当前作品包围范围中心为目标并保证距离覆盖，不清作品/历史。 */
+export function islandCamera(document: WorkDocument | null, board: BoardSpec): CameraPose {
+  let minX = 0;
+  let maxX = board.width;
+  let minZ = 0;
+  let maxZ = board.depth;
+  let maxY = 0;
+  if (document && document.blocks.length > 0) {
+    minX = Number.POSITIVE_INFINITY;
+    maxX = Number.NEGATIVE_INFINITY;
+    minZ = Number.POSITIVE_INFINITY;
+    maxZ = Number.NEGATIVE_INFINITY;
+    for (const block of document.blocks) {
+      minX = Math.min(minX, block.x);
+      maxX = Math.max(maxX, block.x + 1);
+      minZ = Math.min(minZ, block.z);
+      maxZ = Math.max(maxZ, block.z + 1);
+      maxY = Math.max(maxY, block.y + 1);
+    }
+  }
+  const centerX = (minX + maxX) / 2;
+  const centerZ = (minZ + maxZ) / 2;
+  const extent = Math.max(maxX - minX, maxZ - minZ, maxY, 8);
+  return clampCameraPose(
+    {
+      target: [centerX, Math.min(maxY, board.height) / 2, centerZ],
+      azimuth: 0.8,
+      elevation: 0.85,
+      distance: extent * 1.9,
+    },
+    board
+  );
 }

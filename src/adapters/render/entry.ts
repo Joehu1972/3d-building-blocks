@@ -2,15 +2,24 @@ import { CATALOG_VERSION } from '../../domain/catalog.js';
 import { PROTOCOL_VERSION } from '../../ports/protocol.js';
 import type { ResumePrefs, WorkDocument } from '../../domain/types.js';
 import { Scene } from './scene.js';
-import type { ScenePlacement, SceneView } from './scene.js';
+import type { CameraCommandName, ScenePlacement, SceneView } from './scene.js';
+import { createInputState, reduceInput } from './input.js';
+import type { CreateInputStateOptions, InputEvent, InputMode, InputState, ReduceResult } from './input.js';
+import type { ScreenPoint } from './candidates.js';
 
 /**
  * renderjs 装载的本地 IIFE 入口：不依赖 CDN/远程脚本。
  * 明确要求 WebGL2：getContext('webgl2') 失败即报不支持，不暗退 WebGL1。
- * 除场景寿命外，视图侧拾取/候选/呈现门控也经本入口暴露给内联 renderjs。
+ * 除场景寿命外，视图侧拾取/候选/呈现门控与输入状态机也经本入口暴露给内联 renderjs。
  */
+export type InputApi = Readonly<{
+  createInputState: (mode: InputMode, options?: CreateInputStateOptions) => InputState;
+  reduceInput: (state: InputState, event: InputEvent) => ReduceResult;
+}>;
+
 export type RenderApi = SceneView &
   ScenePlacement &
+  InputApi &
   Readonly<{ protocolVersion: 1; catalogVersion: number }>;
 
 export type RenderManifest = Readonly<{
@@ -60,6 +69,11 @@ export function createRenderApi(): RenderApi {
     setMoveSource: (block) => scene.setMoveSource(block),
     setMaterial: (material) => scene.setMaterial(material),
     setEpochs: (patch) => scene.setEpochs(patch),
+    cameraPose: () => scene.cameraPose(),
+    cameraCommand: (action: CameraCommandName, delta?: ScreenPoint, factor?: number) =>
+      scene.cameraCommand(action, delta, factor),
+    createInputState,
+    reduceInput,
   };
 }
 
@@ -81,6 +95,9 @@ export const clearPresented = api.clearPresented;
 export const setMoveSource = api.setMoveSource;
 export const setMaterial = api.setMaterial;
 export const setEpochs = api.setEpochs;
+export const cameraPose = api.cameraPose;
+export const cameraCommand = api.cameraCommand;
+export { createInputState, reduceInput };
 
 const globalScope = globalThis as typeof globalThis & { BlockRender?: RenderApi };
 globalScope.BlockRender = api;

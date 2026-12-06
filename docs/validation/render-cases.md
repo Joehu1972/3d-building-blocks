@@ -148,3 +148,62 @@ npm run build:render
 1. 真实 APK 中拾取精度、遮挡关系与候选叠加位置未验证。
 2. `sourceRevision`/`artifactSha256` 变更后两侧 manifest 核对未在 APK 内验证。
 3. renderjs 内联输入接线与候选呈现回调属于 T09；尚未与真机事件序列联调。
+
+## 7. T09 点放、辅助拖放、显式移动、统一取消和相机模式
+
+- 记录日期：2026-12-07；分支 `Joehu1972/docs-approved-3d-block`。环境同上：Node `v24.13.0`、npm `11.6.2`、无 HBuilderX/JDK/设备。
+- 新增纯模块：`src/adapters/render/input.ts`（`reduceInput(state,event) -> {state,effects}`、`InputMode`、`CancelReason`、托盘 8 阈值、`(0,-48)` 拖放偏移、`WaitAllPointersUp`）。
+- 修改：`src/adapters/render/camera.ts`（环绕/双指缩放平移/左右 45°/拉近拉远/回小岛，全部经 `clampCameraPose` 约束）、`src/adapters/uni/SceneHost.vue`（canvas pointerdown/move/up/cancel/lostpointercapture → 输入状态机 → 语义信封；相机/工具/模式/提交结果经宿主 packet 下发）。为把纯输入与相机入口装进 IIFE，`src/adapters/render/entry.ts`、`src/adapters/render/scene.ts` 有最小接线改动（计划 Files 未列，见交接报告偏差）。
+
+### 7.1 纯逻辑已执行证据
+
+```powershell
+npm run test:rules -- tests/contracts/input.test.mjs
+npm run test:rules
+npm run type-check
+npm run build:render
+```
+
+| 项目 | 结果 |
+| --- | --- |
+| `tests/contracts/input.test.mjs` | 12/12 通过 |
+| 全套 `npm run test:rules` | 97/97 通过（T08 后 85 + T09 新增 12） |
+| `npm run type-check` | 退出 0 |
+| `npm run build:render` | 退出 0，单文件 IIFE 与 manifest 由脚本重新生成 |
+
+断言覆盖：
+
+1. 取消后残留触点不复活已取消移动；第二指只产生 Cancel（`SecondPointer`），Up 不由 Cancel 模拟。
+2. 0/1 提交事件表：down/up 无 Presented 0 次；Presented 后正常 up 1 次；末点候选不同 0 次；重复 up/兼容 click 不再提交。
+3. 托盘首次位移 ≥8 只判一次：沿滚轴 → `TrayScroll`（离开托盘也不提交）；否则 `MaterialDrag` 固定 `q=p+(0,-48)`。
+4. p 在 UI 而 q 在场景不得提交；PendingCommit 第二次 down 不提交，已发送编辑只能由协议结清。
+5. 相机按钮先 `Cancel(Camera)` 后 `Camera`，不清作品/历史状态。
+6. `CancelReason` 11 项各至少一个来源用例（SecondPointer/PointerCancel/LostCapture/Tool/Material/Mode/Work/Back/Background/Layout/Camera）且进入 `WaitAllPointersUp`。
+7. 工具提高 `modeEpoch` 后再执行撤销/改色/旋转/拆除。
+8. Selected 只能经显式“拿起/移动”进入 MoveReady；普通点旧块不拖动；move 提交 intent 为 move 且保留原 ID。
+9. Observe 单指环绕、双指缩放平移；搭建空白拖动不产生 Camera。
+10. 返回搭建恢复进入前待放/选择状态，不恢复候选/拿起事务。
+
+### 7.2 相机构图护栏（纯逻辑层未覆盖部分）
+
+`camera.ts` 的环绕/缩放/平移/45° 步进/回小岛均复用 `clampCameraPose`：目标限制在场地内、俯仰 `[-0.05, 1.35]`、距离 `[6, 90]`，因此禁止地底与无限远。回小岛按当前作品包围范围取目标与距离，不删除作品/历史。以上为源码约束，未在真机验证手感。
+
+### 7.3 真机覆盖（全部未执行）
+
+| # | 检查 | 预期 | 状态 | 阻塞原因 |
+| --- | --- | --- | --- | --- |
+| I1 | 快速轻点 | 未呈现的候选不提交；已呈现才允许一次 Submit | 未执行 | 无 HBuilderX/APK、无设备 |
+| I2 | 长按滑动 | 预览持续更新，松手仅提交最后呈现位置 | 未执行 | 同上 |
+| I3 | 两指 | 第二指统一取消并等待全部抬起；观察模式双指缩放平移 | 未执行 | 同上 |
+| I4 | 系统返回/来电/前后台 | 先 Cancel，保留作品/历史与已接受编辑 | 未执行 | 同上 |
+| I5 | 四向重排 | 只改投影/layoutEpoch，取消旧触点，不改坐标 | 未执行 | 同上 |
+| I6 | 手指跨 UI 边界 | p 或 q 入 UI/安全区不提交 | 未执行 | 同上 |
+| I7 | 满 300 移动 | 显式拿起/移动不被容量拒绝，取消保留原位 | 未执行 | 同上 |
+| I8 | 回小岛/左右 45°/拉近拉远 | 先取消预览，不清作品/历史，无地底/无限远 | 未执行 | 同上 |
+
+### 7.4 未验证 / 阻塞清单
+
+1. renderjs 指针/`setPointerCapture`/`lostpointercapture` 在目标 WebView 的实际行为未验证。
+2. 逻辑坐标与 CSS 像素/设备像素比的映射尚未按真实布局标定（T12/T14）。
+3. Camera 效果到 Three.js 相机的帧上表现、提交确认后视觉状态与真机手感未验证。
+4. H5/类型检查通过不等于 APK 真机通过；本节不据此声明任何真机门槛达成。
