@@ -2,13 +2,15 @@ import { CATALOG_VERSION } from '../../domain/catalog.js';
 import { PROTOCOL_VERSION } from '../../ports/protocol.js';
 import type { ResumePrefs, WorkDocument } from '../../domain/types.js';
 import { Scene } from './scene.js';
-import type { SceneView } from './scene.js';
+import type { ScenePlacement, SceneView } from './scene.js';
 
 /**
  * renderjs 装载的本地 IIFE 入口：不依赖 CDN/远程脚本。
  * 明确要求 WebGL2：getContext('webgl2') 失败即报不支持，不暗退 WebGL1。
+ * 除场景寿命外，视图侧拾取/候选/呈现门控也经本入口暴露给内联 renderjs。
  */
 export type RenderApi = SceneView &
+  ScenePlacement &
   Readonly<{ protocolVersion: 1; catalogVersion: number }>;
 
 export type RenderManifest = Readonly<{
@@ -49,6 +51,15 @@ export function createRenderApi(): RenderApi {
     replace: (document: WorkDocument) => scene.replace(document),
     suspend: () => scene.suspend(),
     dispose: () => scene.dispose(),
+    pick: (screen) => scene.pick(screen),
+    resolvePreview: (q, options) => scene.resolvePreview(q, options),
+    setCandidate: (token) => scene.setCandidate(token),
+    lastPresentedToken: () => scene.lastPresentedToken(),
+    canReleaseAt: (current, pInScene, qInScene) => scene.canReleaseAt(current, pInScene, qInScene),
+    clearPresented: () => scene.clearPresented(),
+    setMoveSource: (block) => scene.setMoveSource(block),
+    setMaterial: (material) => scene.setMaterial(material),
+    setEpochs: (patch) => scene.setEpochs(patch),
   };
 }
 
@@ -61,6 +72,15 @@ export const activate = api.activate;
 export const replace = api.replace;
 export const suspend = api.suspend;
 export const dispose = api.dispose;
+export const pick = api.pick;
+export const resolvePreview = api.resolvePreview;
+export const setCandidate = api.setCandidate;
+export const lastPresentedToken = api.lastPresentedToken;
+export const canReleaseAt = api.canReleaseAt;
+export const clearPresented = api.clearPresented;
+export const setMoveSource = api.setMoveSource;
+export const setMaterial = api.setMaterial;
+export const setEpochs = api.setEpochs;
 
 const globalScope = globalThis as typeof globalThis & { BlockRender?: RenderApi };
 globalScope.BlockRender = api;

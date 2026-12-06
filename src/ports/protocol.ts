@@ -1,6 +1,6 @@
 import type { HistoryState } from '../domain/commands.js';
 import type { RuleIntent } from '../domain/rules.js';
-import type { ResumePrefs, WorkDocument } from '../domain/types.js';
+import type { BlockRecord, ResumePrefs, Vec3, WorkDocument } from '../domain/types.js';
 
 export const PROTOCOL_VERSION = 1 as const;
 
@@ -24,10 +24,35 @@ export type MutationRequest = Envelope &
     expectedWorkRev: number;
   }>;
 
+/**
+ * 视图已呈现的候选身份：逻辑侧复核“松手提交 == 屏幕上已呈现的同一确定变换”。
+ * 只含普通可序列化值；candidateId 由稳定 token 字段确定生成，不含时间/随机。
+ * status 只允许 valid/noop（release 门控另行过滤）。
+ */
+export type CandidateIdentity = Readonly<{
+  candidateId: string;
+  workId: string;
+  workRev: number;
+  viewEpoch: number;
+  modeEpoch: number;
+  cameraEpoch: number;
+  layoutEpoch: number;
+  surfaceId: string;
+  level: number;
+  after: BlockRecord;
+  contacts: readonly Vec3[];
+  status: 'valid' | 'noop' | 'invalid';
+}>;
+
 export type EditRequest = MutationRequest &
   Readonly<{
     intent: RuleIntent;
     candidateId: string;
+    /**
+     * 可选：附加已呈现候选的完整身份，供逻辑侧复核 preview == submit。
+     * 不参与 operationDigest（同 operationId 的重试仍按原负载判定）。
+     */
+    presented?: CandidateIdentity;
   }>;
 
 export type EditResult =

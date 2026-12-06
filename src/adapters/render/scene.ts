@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { CATALOG, CATALOG_VERSION } from '../../domain/catalog.js';
-import type { BlockRecord, BoardSpec, ResumePrefs, ShapeDefinition, WorkDocument } from '../../domain/types.js';
+import type { BlockRecord, BoardSpec, ResumePrefs, ShapeDefinition, Vec3, WorkDocument } from '../../domain/types.js';
 import { applyCameraPose, boardCenter, createRenderCamera } from './camera.js';
 import { Instances, SceneLifetime } from './instances.js';
 import type { InstanceMeshPort } from './instances.js';
+import { canRelease, resolveCandidate } from './candidates.js';
+import type {
+  CandidateEpochs,
+  CandidateToken,
+  PlacementMaterial,
+  ScreenPoint,
+  SurfaceHit,
+} from './candidates.js';
+import { pickHits, rayFromScreen } from './picking.js';
 
 /**
  * 渲染入口契约：只消费权威快照，不提供任何写作品/历史的接口。
@@ -16,6 +25,26 @@ export interface SceneView {
   suspend(): void;
   dispose(): void;
 }
+
+/** T08 视图侧候选接口：拾取、求解、呈现门控与移动原位轮廓。 */
+export interface ScenePlacement {
+  pick(screen: ScreenPoint): readonly SurfaceHit[];
+  resolvePreview(q: ScreenPoint, options?: PreviewOptions): CandidateToken | null;
+  setCandidate(token: CandidateToken | null): void;
+  lastPresentedToken(): CandidateToken | null;
+  canReleaseAt(current: CandidateToken | null, pInScene: boolean, qInScene: boolean): boolean;
+  clearPresented(): void;
+  setMoveSource(block: BlockRecord | null): void;
+  setMaterial(material: PlacementMaterial | null): void;
+  setEpochs(patch: Partial<CandidateEpochs>): void;
+}
+
+export type PreviewOptions = Readonly<{
+  excludeBlockId?: string | null;
+  newBlockId?: string | null;
+  operationId?: string;
+}>;
+
 
 type MeshEntry = Readonly<{
   mesh: THREE.InstancedMesh;
@@ -47,11 +76,12 @@ const QUARTER_TURN = Math.PI / 2;
  * 本地 Three.js 场景：12 类型共享几何/材质、InstancedMesh 实例颜色、
  * blockId ↔ slot 双映射由纯 Instances 维护。
  */
-export class Scene implements SceneView {
+export class Scene implements SceneView, ScenePlacement {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private board: THREE.Group | null = null;
+  private groundMesh: THREE.Mesh | null = null;
   private instances: Instances | null = null;
   private lifetime: SceneLifetime | null = null;
   private readonly meshes = new Map<string, MeshEntry>();
@@ -61,7 +91,30 @@ export class Scene implements SceneView {
   private readonly scale = new THREE.Vector3(1, 1, 1);
   private readonly axisY = new THREE.Vector3(0, 1, 0);
   private currentBoard: BoardSpec | null = null;
+  private currentDocument: WorkDocument | null = null;
+  private currentMaterial: PlacementMaterial | null = null;
   private onResize: (() => void) | null = null;
+
+  // T08 候选/呈现状态：只有真实 renderer.render 之后才推进 lastPresented。
+  private readonly raycaster = new THREE.Raycaster();
+  private epochs: CandidateEpochs = { viewEpoch: 1, modeEpoch: 1, cameraEpoch: 1, layoutEpoch: 1 };
+  private currentCandidate: CandidateToken | null = null;
+  private pendingPresentation: CandidateToken | null = null;
+  private presentationDirty = false;
+  private lastPresented: CandidateToken | null = null;
+  private moveSourceId: string | null = null;
+  private moveOutline: THREE.LineSegments | null = null;
+  private moveOutlineGeometry: THREE.BufferGeometry | null = null;
+  private moveOutlineMaterial: THREE.Material | null = null;
+  private overlay: THREE.Group | null = null;
+  private readonly overlayMaterials: THREE.Material[] = [];
+  private readonly overlayGeometries: THREE.BufferGeometry[] = [];
+  private readonly previewGeometries = new Map<string, THREE.BufferGeometry>();
+  private ringGeometry: THREE.BufferGeometry | null = null;
+  private pivotGeometry: THREE.BufferGeometry | null = null;
+  private crossGeometry: THREE.BufferGeometry | null = null;
+  private lastCanvasWidth = 0;
+  private lastCanvasHeight = 0;
 
   async prepare(canvas: HTMLCanvasElement): Promise<void> {
     if (this.renderer) return;
@@ -127,6 +180,16 @@ export class Scene implements SceneView {
       throw new Error('SceneNotPrepared');
     }
     this.currentBoard = document.board;
+    this.currentDocument = document;
+    this.currentMaterial = { ...prefs.material };
+    this.epochs = {
+      viewEpoch: this.epochs.viewEpoch + 1,
+      modeEpoch: this.epochs.modeEpoch,
+      cameraEpoch: this.epochs.cameraEpoch + 1,
+      layoutEpoch: this.epochs.layoutEpoch,
+    };
+    this.clearPresented();
+    this.setMoveSource(null);
     this.ensureBoard(document.board);
     applyCameraPose(this.camera, prefs.camera, document.board);
     this.resize();
@@ -140,6 +203,9 @@ export class Scene implements SceneView {
     if (!this.currentBoard || this.currentBoard.width !== document.board.width) {
       this.ensureBoard(document.board);
     }
+    this.currentDocument = document;
+    // workRev 变化后旧候选/呈现资格立即失效，必须重新求解。
+    this.clearPresented();
     this.instances.replace(document.blocks);
     this.renderFrame();
   }
@@ -149,6 +215,8 @@ export class Scene implements SceneView {
   }
 
   dispose(): void {
+    this.clearPresented();
+    this.setMoveSource(null);
     this.lifetime?.dispose();
     this.instances?.dispose();
     this.instances = null;
@@ -158,20 +226,260 @@ export class Scene implements SceneView {
       entry.material.dispose();
     }
     this.meshes.clear();
+    for (const geometry of this.previewGeometries.values()) geometry.dispose();
+    this.previewGeometries.clear();
+    this.ringGeometry?.dispose();
+    this.pivotGeometry?.dispose();
+    this.crossGeometry?.dispose();
+    this.ringGeometry = null;
+    this.pivotGeometry = null;
+    this.crossGeometry = null;
     if (this.board && this.scene) {
       this.scene.remove(this.board);
       this.board = null;
     }
+    this.groundMesh = null;
     this.renderer?.dispose();
     this.renderer = null;
     this.scene = null;
     this.camera = null;
     this.currentBoard = null;
+    this.currentDocument = null;
+    this.currentMaterial = null;
     this.onResize = null;
   }
 
-  private meshPort(): InstanceMeshPort {
+  /** 最近可见表面拾取；预览/标记不参与，移动时原块命中返回 origin。 */
+  pick(screen: ScreenPoint): readonly SurfaceHit[] {
+    if (!this.camera || !this.currentBoard) return [];
+    const canvas = this.renderer?.domElement;
+    const width = Math.max(1, canvas?.clientWidth ?? this.lastCanvasWidth);
+    const height = Math.max(1, canvas?.clientHeight ?? this.lastCanvasHeight);
+    rayFromScreen(this.raycaster, this.camera, screen, width, height);
+
+    const blocks = [];
+    if (this.instances) {
+      for (const [typeId, entry] of this.meshes) {
+        blocks.push({
+          mesh: entry.mesh,
+          typeId,
+          blockIdAt: (instanceId: number) =>
+            this.instances ? this.instances.blockIdForInstance(typeId, instanceId) : null,
+          blockById: (blockId: string) =>
+            this.currentDocument?.blocks.find((block) => block.blockId === blockId) ?? null,
+        });
+      }
+    }
+    return pickHits(this.raycaster, {
+      board: this.currentBoard,
+      blocks,
+      ground: this.groundMesh,
+      originBlockId: this.moveSourceId,
+    });
+  }
+
+  /**
+   * 在 q 处按当前权威快照求解纯候选，并登记为“下一帧待呈现”。
+   * 是否可提交由 canReleaseAt 依据 lastPresented 判定；本方法不发布呈现资格。
+   */
+  resolvePreview(q: ScreenPoint, options: PreviewOptions = {}): CandidateToken | null {
+    if (!this.currentDocument || !this.currentMaterial) return null;
+    const token = resolveCandidate({
+      document: this.currentDocument,
+      material: this.currentMaterial,
+      hits: this.pick(q),
+      q,
+      epochs: this.epochs,
+      previous: this.currentCandidate,
+      excludeBlockId: options.excludeBlockId ?? null,
+      newBlockId: options.newBlockId ?? null,
+      operationId: options.operationId,
+      project: (world) => this.projectWorld(world),
+    });
+    this.currentCandidate = token;
+    this.setCandidate(token);
+    return token;
+  }
+
+  setCandidate(token: CandidateToken | null): void {
+    this.currentCandidate = token;
+    this.pendingPresentation = token;
+    this.presentationDirty = true;
+    this.rebuildOverlay(token);
+  }
+
+  lastPresentedToken(): CandidateToken | null {
+    return this.lastPresented;
+  }
+
+  canReleaseAt(current: CandidateToken | null, pInScene: boolean, qInScene: boolean): boolean {
+    return canRelease(current, this.lastPresented, pInScene, qInScene);
+  }
+
+  /** 统一取消：立即清候选/呈现资格，不等下一帧。 */
+  clearPresented(): void {
+    this.currentCandidate = null;
+    this.pendingPresentation = null;
+    this.presentationDirty = false;
+    this.lastPresented = null;
+    this.disposeOverlay();
+  }
+
+  setMoveSource(block: BlockRecord | null): void {
+    this.moveSourceId = block === null ? null : block.blockId;
+    this.rebuildMoveOutline(block);
+  }
+
+  setMaterial(material: PlacementMaterial | null): void {
+    this.currentMaterial = material;
+  }
+
+  setEpochs(patch: Partial<CandidateEpochs>): void {
+    this.epochs = { ...this.epochs, ...patch };
+  }
+
+  private projectWorld(world: Vec3): ScreenPoint | null {
+    if (!this.camera) return null;
+    const canvas = this.renderer?.domElement;
+    const width = Math.max(1, canvas?.clientWidth ?? this.lastCanvasWidth);
+    const height = Math.max(1, canvas?.clientHeight ?? this.lastCanvasHeight);
+    const projected = new THREE.Vector3(world[0], world[1], world[2]).project(this.camera);
     return {
+      x: (projected.x * 0.5 + 0.5) * width,
+      y: (-projected.y * 0.5 + 0.5) * height,
+    };
+  }
+
+  private previewGeometry(typeId: string): THREE.BufferGeometry | null {
+    const cached = this.previewGeometries.get(typeId);
+    if (cached) return cached;
+    const shape = CATALOG.find((entry) => entry.typeId === typeId);
+    if (!shape) return null;
+    const geometry = geometryFor(shape);
+    this.previewGeometries.set(typeId, geometry);
+    return geometry;
+  }
+
+  private disposeOverlay(): void {
+    if (this.overlay && this.scene) this.scene.remove(this.overlay);
+    this.overlay = null;
+    for (const material of this.overlayMaterials) material.dispose();
+    this.overlayMaterials.length = 0;
+    for (const geometry of this.overlayGeometries) geometry.dispose();
+    this.overlayGeometries.length = 0;
+  }
+
+  /** 整块预览 + 接触环 + 支点方框 + 目标层引线 + 无效叉；全部为独立叠加对象。 */
+  private rebuildOverlay(token: CandidateToken | null): void {
+    this.disposeOverlay();
+    if (!token || !this.scene) return;
+    const geometry = this.previewGeometry(token.after.typeId);
+    if (!geometry) return;
+
+    const group = new THREE.Group();
+    const valid = token.status === 'valid';
+    const noop = token.status === 'noop';
+    const color = valid ? 0x5abf88 : noop ? 0x8fa6b8 : 0xd05a5a;
+    const previewMaterial = new THREE.MeshLambertMaterial({
+      color,
+      transparent: true,
+      opacity: valid ? 0.5 : 0.3,
+      depthWrite: false,
+    });
+    this.overlayMaterials.push(previewMaterial);
+    const preview = new THREE.Mesh(geometry, previewMaterial);
+    this.composeMatrix(token.after);
+    preview.matrixAutoUpdate = false;
+    preview.matrix.copy(this.matrix);
+    group.add(preview);
+
+    const centerX = token.after.x + 0.5;
+    const centerZ = token.after.z + 0.5;
+
+    if (token.contacts.length > 0) {
+      if (!this.ringGeometry) {
+        this.ringGeometry = new THREE.TorusGeometry(0.26, 0.04, 6, 16);
+      }
+      const contactMaterial = new THREE.MeshBasicMaterial({ color: valid ? 0x2f9e63 : 0x94a3b8 });
+      this.overlayMaterials.push(contactMaterial);
+      for (const contact of token.contacts) {
+        const marker = new THREE.Mesh(this.ringGeometry, contactMaterial);
+        marker.rotation.x = -Math.PI / 2;
+        marker.position.set(contact[0], contact[1] + 0.03, contact[2]);
+        group.add(marker);
+      }
+    }
+
+    if (!this.pivotGeometry) {
+      this.pivotGeometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.5, 0.5, 0.5));
+    }
+    const pivotMaterial = new THREE.LineBasicMaterial({ color: 0x2b6cb0 });
+    this.overlayMaterials.push(pivotMaterial);
+    const pivot = new THREE.LineSegments(this.pivotGeometry, pivotMaterial);
+    pivot.position.set(centerX, token.after.y + 0.25, centerZ);
+    group.add(pivot);
+
+    if (token.level > 0) {
+      const leadGeometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(centerX, token.level, centerZ),
+        new THREE.Vector3(centerX, 0, centerZ),
+      ]);
+      this.overlayGeometries.push(leadGeometry);
+      const leadMaterial = new THREE.LineBasicMaterial({
+        color: 0x2b6cb0,
+        transparent: true,
+        opacity: 0.65,
+      });
+      this.overlayMaterials.push(leadMaterial);
+      group.add(new THREE.Line(leadGeometry, leadMaterial));
+    }
+
+    if (token.status === 'invalid') {
+      if (!this.crossGeometry) {
+        this.crossGeometry = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-0.5, 0, -0.5),
+          new THREE.Vector3(0.5, 0, 0.5),
+          new THREE.Vector3(-0.5, 0, 0.5),
+          new THREE.Vector3(0.5, 0, -0.5),
+        ]);
+      }
+      const crossMaterial = new THREE.LineBasicMaterial({ color: 0xd03030 });
+      this.overlayMaterials.push(crossMaterial);
+      const cross = new THREE.LineSegments(this.crossGeometry, crossMaterial);
+      cross.position.set(centerX, token.after.y + 0.06, centerZ);
+      group.add(cross);
+    }
+
+    this.scene.add(group);
+    this.overlay = group;
+  }
+
+  /** 显式移动的原位轮廓：只作视觉提示与不可见拾取代理，不改权威块。 */
+  private rebuildMoveOutline(block: BlockRecord | null): void {
+    if (this.moveOutline && this.scene) this.scene.remove(this.moveOutline);
+    this.moveOutline = null;
+    this.moveOutlineGeometry?.dispose();
+    this.moveOutlineGeometry = null;
+    this.moveOutlineMaterial?.dispose();
+    this.moveOutlineMaterial = null;
+    if (!block || !this.scene) return;
+    const shape = CATALOG.find((entry) => entry.typeId === block.typeId);
+    if (!shape) return;
+    const base = geometryFor(shape);
+    const geometry = new THREE.EdgesGeometry(base);
+    base.dispose();
+    const material = new THREE.LineBasicMaterial({ color: 0xf6ad55 });
+    const outline = new THREE.LineSegments(geometry, material);
+    this.composeMatrix(block);
+    outline.matrixAutoUpdate = false;
+    outline.matrix.copy(this.matrix);
+    this.scene.add(outline);
+    this.moveOutline = outline;
+    this.moveOutlineGeometry = geometry;
+    this.moveOutlineMaterial = material;
+  }
+
+  private meshPort(): InstanceMeshPort {    return {
       allocate: (typeId, capacity) => {
         if (!this.scene) return;
         const shape = CATALOG.find((entry) => entry.typeId === typeId);
@@ -245,6 +553,7 @@ export class Scene implements SceneView {
     const center = boardCenter(board);
     ground.position.set(center[0], 0, center[2]);
     group.add(ground);
+    this.groundMesh = ground;
     const grid = new THREE.GridHelper(board.width, board.width, 0x9ab88a, 0xb9d3aa);
     grid.position.set(center[0], 0.002, center[2]);
     group.add(grid);
@@ -260,11 +569,24 @@ export class Scene implements SceneView {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (this.lastCanvasWidth > 0 && (width !== this.lastCanvasWidth || height !== this.lastCanvasHeight)) {
+      // 布局变化只换投影并清候选锁，不改作品/历史/坐标。
+      this.epochs = { ...this.epochs, layoutEpoch: this.epochs.layoutEpoch + 1 };
+      this.clearPresented();
+    }
+    this.lastCanvasWidth = width;
+    this.lastCanvasHeight = height;
   }
 
   private renderFrame(): void {
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
+      // 呈现门控：只有本帧真实调用 renderer.render 后，候选才获得提交资格。
+      if (this.presentationDirty) {
+        this.lastPresented = this.pendingPresentation;
+        this.pendingPresentation = null;
+        this.presentationDirty = false;
+      }
     }
   }
 }
