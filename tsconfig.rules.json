@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ES2020",
+    "moduleResolution": "node",
+    "strict": true,
+    "rootDir": ".",
+    "outDir": ".test-build",
+    "types": [],
+    "lib": ["ES2020", "DOM"]
+  },
+  "include": [
+    "src/domain/**/*.ts",
+    "src/application/**/*.ts",
+    "src/ports/**/*.ts",
+    "src/adapters/uni/bridge.ts",
+    "src/adapters/render/candidates.ts",
+    "src/adapters/render/input.ts",
+    "src/adapters/storage/codec.ts",
+    "src/adapters/storage/migration.ts",
+    "src/config/**/*.ts",
+    "src/diagnostics/**/*.ts"
+  ]
+}
