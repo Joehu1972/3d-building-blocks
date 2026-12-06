@@ -16,6 +16,7 @@
     "src/adapters/uni/bridge.ts",
     "src/adapters/render/candidates.ts",
     "src/adapters/render/input.ts",
+    "src/adapters/render/instances.ts",
     "src/adapters/storage/codec.ts",
     "src/adapters/storage/migration.ts",
     "src/config/**/*.ts",

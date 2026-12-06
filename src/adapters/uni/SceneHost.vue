@@ -69,13 +69,31 @@ export default {
           this.fail('render-api-missing');
           return;
         }
-        this.mountCanvas();
+        this.checkManifest()
+          .then(() => this.mountCanvas())
+          .catch((error) => this.fail(String(error && error.message ? error.message : error)));
       };
       script.onerror = () => {
         this.loading = false;
         this.fail('render-load-failed');
       };
       document.head.appendChild(script);
+    },
+    checkManifest() {
+      if (typeof this.api.assertManifestCompatible !== 'function') {
+        return Promise.reject(new Error('render-manifest-check-missing'));
+      }
+      if (typeof fetch !== 'function') {
+        return Promise.reject(new Error('render-manifest-fetch-missing'));
+      }
+      return fetch('/static/render/manifest.json')
+        .then((response) => {
+          if (!response.ok) throw new Error('render-manifest-unavailable');
+          return response.json();
+        })
+        .then((manifest) => {
+          this.api.assertManifestCompatible(manifest);
+        });
     },
     mountCanvas() {
       const root = document.getElementById('block-scene-root');

@@ -1,0 +1,66 @@
+import { CATALOG_VERSION } from '../../domain/catalog.js';
+import { PROTOCOL_VERSION } from '../../ports/protocol.js';
+import type { ResumePrefs, WorkDocument } from '../../domain/types.js';
+import { Scene } from './scene.js';
+import type { SceneView } from './scene.js';
+
+/**
+ * renderjs 装载的本地 IIFE 入口：不依赖 CDN/远程脚本。
+ * 明确要求 WebGL2：getContext('webgl2') 失败即报不支持，不暗退 WebGL1。
+ */
+export type RenderApi = SceneView &
+  Readonly<{ protocolVersion: 1; catalogVersion: number }>;
+
+export type RenderManifest = Readonly<{
+  protocolVersion: number;
+  catalogVersion: number;
+  rulesHash: string;
+  sourceRevision: string;
+  artifactSha256: string;
+}>;
+
+/**
+ * 两侧开场核对：manifest 与产物内置的协议/目录版本不一致即拒绝激活，
+ * 避免逻辑侧与视图侧规则/目录版本分叉。
+ */
+export function assertManifestCompatible(manifest: unknown): true {
+  const value = manifest as Partial<RenderManifest> | null;
+  if (
+    !value ||
+    value.protocolVersion !== PROTOCOL_VERSION ||
+    value.catalogVersion !== CATALOG_VERSION
+  ) {
+    throw new Error(
+      `RenderManifestMismatch: expected protocol ${PROTOCOL_VERSION} catalog ${CATALOG_VERSION}, got ${JSON.stringify(
+        value && { protocolVersion: value.protocolVersion, catalogVersion: value.catalogVersion }
+      )}`
+    );
+  }
+  return true;
+}
+
+export function createRenderApi(): RenderApi {
+  const scene = new Scene();
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    catalogVersion: CATALOG_VERSION,
+    prepare: (canvas) => scene.prepare(canvas),
+    activate: (document: WorkDocument, prefs: ResumePrefs) => scene.activate(document, prefs),
+    replace: (document: WorkDocument) => scene.replace(document),
+    suspend: () => scene.suspend(),
+    dispose: () => scene.dispose(),
+  };
+}
+
+const api = createRenderApi();
+
+export const protocolVersion = api.protocolVersion;
+export const catalogVersion = api.catalogVersion;
+export const prepare = api.prepare;
+export const activate = api.activate;
+export const replace = api.replace;
+export const suspend = api.suspend;
+export const dispose = api.dispose;
+
+const globalScope = globalThis as typeof globalThis & { BlockRender?: RenderApi };
+globalScope.BlockRender = api;
