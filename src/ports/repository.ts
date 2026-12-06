@@ -94,29 +94,77 @@ export type StoragePhase =
   | 'cache';
 
 /**
- * 私有目录文件端口。实现必须提供同目录原子替换与目录元数据同步；
- * Node 参考实现见 tests/helpers/fakes.mjs，Android 实现见 UTS 插件。
+ * 私有目录只读/清理端口：双代读取、目录扫描与删除回收只需要这些能力。
+ * Android UTS 插件只暴露 `storageExists/storageReadUtf8/storageList/storageRemove`，
+ * 因此可安全落盘的提交路径由 `DurableCommitPort` 提供，而不是要求逐个文件原语。
  */
-export interface FilePort {
+export interface FileReaderPort {
   exists(path: string): Promise<boolean>;
   /** 返回 dirPath 的直接子项名称；目录不存在时返回空数组。 */
   list(dirPath: string): Promise<readonly string[]>;
-  create(path: string): Promise<FileHandle>;
-  write(handle: FileHandle, bytes: Uint8Array): Promise<void>;
-  /** 文件内容 fsync（必须在 close 前调用）。 */
-  fsync(handle: FileHandle): Promise<void>;
-  close(handle: FileHandle): Promise<void>;
   readback(path: string): Promise<Uint8Array>;
-  /** 同目录原子替换；失败必须抛错。 */
-  replace(tempPath: string, targetPath: string): Promise<void>;
-  /** 目录元数据同步；失败必须抛错。 */
-  syncDir(dirPath: string): Promise<void>;
   remove(path: string): Promise<void>;
   removeDir?(dirPath: string): Promise<void>;
   /** 可选：记录可靠提交凭据（故障注入/证据核对）；失败按提交失败处理。 */
   recordReceipt?(receipt: CommitReceipt): Promise<void>;
   /** 可选：可重建缓存写入；失败不得使已可靠提交的保存失效。 */
   writeCache?(key: string, bytes: Uint8Array): Promise<void>;
+}
+
+/**
+ * 私有目录文件端口。实现必须提供同目录原子替换与目录元数据同步；
+ * Node 参考实现见 tests/helpers/fakes.mjs，Android 实现见 UTS 插件。
+ */
+export interface FilePort extends FileReaderPort {
+  create(path: string): Promise<FileHandle>;
+  write(handle: FileHandle, bytes: Uint8Array): Promise<void>;
+  /** 文件内容 fsync（必须在 close 前调用）。 */
+  fsync(handle: FileHandle): Promise<void>;
+  close(handle: FileHandle): Promise<void>;
+  /** 同目录原子替换；失败必须抛错。 */
+  replace(tempPath: string, targetPath: string): Promise<void>;
+  /** 目录元数据同步；失败必须抛错。 */
+  syncDir(dirPath: string): Promise<void>;
+}
+
+/**
+ * 原生原子提交请求（镜像 `interface.uts` 的 `StorageFileRequest`）。
+ * payload 是完整代文件的 UTF-8 文本；原生侧自行复算 expectedSha256 并读回校验。
+ */
+export type GenerationCommitRequest = Readonly<{
+  workId: string;
+  saveId: string;
+  tempPath: string;
+  targetPath: string;
+  payload: string;
+  expectedSha256: string;
+}>;
+
+/** 删除标记提交请求（镜像 `interface.uts` 的 `StorageDeleteRequest`）。 */
+export type DeleteMarkerCommitRequest = Readonly<{
+  workId: string;
+  requestId: string;
+  tempPath: string;
+  markerPath: string;
+  payload: string;
+  expectedSha256: string;
+}>;
+
+/** 原生可靠提交结果（镜像 `interface.uts` 的 `StorageWriteResult`）。 */
+export type DurableWriteResult = Readonly<{
+  sha256: string;
+  synced: boolean;
+  replaced: boolean;
+}>;
+
+/**
+ * 高一层可靠提交端口：把“临时文件→fsync→读回→同目录原子替换→目录同步→再读回”
+ * 整段交给原生作品锁内的原语执行。逻辑侧仍保有双代算法、槽位选择与校验。
+ * 任何失败（含 synced/replaced 非 true）都必须抛错，不能返回成功。
+ */
+export interface DurableCommitPort {
+  commitGeneration(lease: Lease, request: GenerationCommitRequest): Promise<DurableWriteResult>;
+  commitDeleteMarker(lease: Lease, request: DeleteMarkerCommitRequest): Promise<DurableWriteResult>;
 }
 
 /** 当前原生进程的租约权威；旧 processSessionId/authorityEpoch 的提交必须拒绝。 */

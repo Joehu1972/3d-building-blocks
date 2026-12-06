@@ -212,7 +212,7 @@
 
 | ID | 严重度 | 状态与缺口 | 原因/影响 | 后续 |
 | --- | --- | --- | --- | --- |
-| U1 | 中 | **已接线（原生/真机验证未执行）**：新增 `session-backend.ts`（native/in-memory 纯选择与适配）、`runtime-assembly.ts`（把 Session 接入 Works/Autosave/Library）、`runtime-boot.ts`，并由 `src/main.ts` 启动安装；H5/无插件降级为内存 Session，UI 显示“内存检查点（降级，非原生 G0）” | 原缺口是 `installShellRuntime` 无生产调用、UTS Session 未装配。现在装配选择与内存降级均有纯逻辑测试；原生适配只按 `interface.uts` 调用 `acquireLease/checkpoint/queryCheckpoint/listCheckpoints`，不把未编译的 UTS 当已验证 | 真实 APK 的 UTS 编译、同进程恢复、强杀与租约序列仍未执行；原生存储适配尚未接线，当前工作区使用内存 Repository（重启不保留），不能据此声称 G0/G1 通过 |
+| U1 | 中 | **已接线（原生/真机验证未执行）**：新增 `session-backend.ts`（native/in-memory 纯选择与适配）、`runtime-assembly.ts`（把 Session 接入 Works/Autosave/Library）、`native-storage.ts`（原生双代存储接入启动装配）、`runtime-boot.ts`，并由 `src/main.ts` 启动安装；H5/无插件降级为内存 Session/Repository，UI 显示“内存检查点（降级，非原生 G0）” | 原缺口是 `installShellRuntime` 无生产调用、UTS Session/存储未装配。现在装配选择与两条降级路径均有纯逻辑测试；原生适配只按 `interface.uts` 既有原语调用（Session：`acquireLease/checkpoint/queryCheckpoint/listCheckpoints`；存储：`storageExists/storageReadUtf8/storageList/storageRemove/storageCommitGeneration/storageCommitDeleteMarker`），不把未编译的 UTS 当已验证 | 真实 APK 的 UTS 编译、同进程恢复、强杀与租约序列仍未执行；原生双代存储 Repository 已接线（UTS 未编译/真机未验证），非 Android 或缺少任一必需存储原语时降级为内存 Repository（降级路径不保留作品，未验证），不能据此声称 G0/G1 通过 |
 | U2 | 中/高（T12 集成） | **已接线（原生/真机验证未执行）**：`SceneHost` 的 `block-selected`/`input-mode`/`gesture-cancelled` 带既有信封回送；新增 `scene-sync.ts` 校验 session/authority/view/work 后只改 `ui-state`，页面 `onSceneMessage` 已处理，`activate` 时从 `prefs.selectedBlockId` 恢复场景选中；`Select` 意图可回送 `select` 包 | 原缺口是场景选择/模式未回送逻辑侧 UI，集成壳的“点块选中→改色/转块/拿起/拆除”提示可能不一致。现在 UI 只消费状态，不写 blocks；Works 仍是唯一编辑权威 | 真机拾取/移动/四布局闭环及 G1 序列仍未执行；H5/纯测试通过不能替代 APK 证据 |
 | U3 | — | UTS 编译、Android `fsync/rename/dirsync`、WebGL2、同进程检查点、强杀恢复均未执行 | 本机无 HBuilderX/JDK/设备；继续按 `native-spike.md`/`storage-cases.md` 标“未执行” | 由所有者/协调者安排环境后补证 |
 | U4 | — | `docs/validation/runs/`、`engineering-decision.md`、child 文档、`release.md` 不存在 | T14/T15/T17 超出本次范围，且这些关口需要真实设备/儿童/APK | 后续任务创建，不得用本次文档替代 |
@@ -265,7 +265,7 @@
 | `src/features/session-backend.ts` | 新增 `selectSessionBackend` 纯选择函数：仅 Android 且 `block-runtime` 插件可解析时返回 `native`，否则 `in-memory` 并带 `degraded`；`createNativeSession` 按 `interface.uts` 同名原语做 JSON 适配；`createMemorySession` 保留同进程检查点/结果索引与旧租约 `expired` 语义 |
 | `src/features/runtime-assembly.ts` | 把 `Session` 实际构造成 `Works + Autosave + Library`，封装 `ShellRuntime`；初始化失败/未就绪可通过 `describe()` 与 `whenReady()` 区分 |
 | `src/adapters/uni/runtime-boot.ts`、`src/main.ts` | 启动时解析平台/原生插件并 `installShellRuntime`；H5/无插件降到内存 Session，不再显示“未连接”而是明确降级徽标 |
-| `src/adapters/storage/memory.ts` | 仅用于本次可运行装配的内存 Repository；不冒充 Android 双代可靠存储，重启不保留作品 |
+| `src/adapters/storage/memory.ts` | H5/测试与原生存储不可用时的显式降级 Repository；不冒充 Android 双代可靠存储，降级路径不保留作品（重启保留未验证） |
 | `src/application/autosave.ts` | 新增只读 `subscribeStatus`，让 UI 保存状态随真实回执变化；不改变保存水位语义 |
 | `src/uni_modules/block-runtime/utssdk/interface.uts`、`app-android/index.uts` | 最小增量：新增只读 `listCheckpoints()` 与 `CheckpointSnapshot`，供同进程逻辑重建取回已打开作品；UTS 仍未编译/未运行 |
 
@@ -291,4 +291,35 @@
 | `git diff --check` | 干净 |
 | H5 无头冒烟（本次，仅 H5） | `dist/build/h5` 静态服务 + headless Chrome 加载首页：作品列表为空、无页面异常、显示“内存检查点（降级，非原生 G0）”徽标；未点击新建/编辑，非原生证据 |
 
-验证边界：本机没有 HBuilderX/JDK/设备。`interface.uts`/`app-android/index.uts` 的 `listCheckpoints` 与原生 Session 调用面**未编译、未运行**；同进程重建/强杀/租约序列、APK 内桥接、WebGL2 与场景拾取闭环均**未执行**。内存 Session/Repository 的通过不是原生 G0 或 G1 证据；原生存储适配仍未接线，APK 工作区重启不保留作品是当前明确边界。
+验证边界：本机没有 HBuilderX/JDK/设备。`interface.uts`/`app-android/index.uts` 的 `listCheckpoints` 与原生 Session/存储调用面**未编译、未运行**；同进程重建/强杀/租约序列、APK 内桥接、WebGL2 与场景拾取闭环均**未执行**。内存 Session/Repository 的通过不是原生 G0 或 G1 证据；原生双代存储 Repository 已接线（见 §11.4），但 UTS 未编译、真机未验证，APK 重启保留与强杀恢复仍未验证；降级路径不保留作品。
+
+### 11.4 原生双代存储 Repository 接线（U1 后续）
+
+- 日期：2026-12-07；分支 `Joehu1972/docs-approved-3d-block`；提交信息 `fix: wire native dual-generation storage repository`（确切 SHA 以 `git log -1` 为准）。
+- 目标：替换启动装配中“永远内存 Repository”的现状，同时保留 H5/测试/缺原语的显式降级。
+- 边界：只做接线与 fake 模块测试；不编译/运行 UTS，不声称 APK、真机、强杀、T14/T15/T17 或 G0–G4 任一关口通过。
+
+| 改动 | 说明 |
+| --- | --- |
+| `src/adapters/uni/native-storage.ts` | 新增 `asNativeStorageModule`（缺任一必需原语返回 null）、`selectStorageBackend`（平台/能力→`{kind, degraded, reason, label, factory}` 纯选择）、`createNativeRepository` 与 `createStorageBackend`；非 Android/无插件/缺函数时构造 `MemoryRepository` 并标记降级 |
+| `src/adapters/storage/repository.ts`、`src/ports/repository.ts` | 最小增量：`FilePort` 拆出只读 `FileReaderPort` 并新增 `DurableCommitPort`（镜像 `StorageFileRequest`/`StorageDeleteRequest`/`StorageWriteResult`）；`StorageRepository` 在提供 durable 端口时把“临时文件→fsync→读回→原子替换→目录同步→再读回”整段交给 UTS 原语，槽位选择/编码/校验/迁移/墓碑仍由既有双代算法唯一裁决；租约权威支持读取当前租约的函数 |
+| `src/adapters/storage/sha256.ts` | 新增可注入 SHA-256 端口：有 `crypto.subtle` 时优先，否则纯 JS；用于 checksum/expectedSha256 完整性校验。`interface.uts` 未导出独立摘要函数，原生提交会按 payload 字节复算并读回校验，摘要不一致只导致提交失败（见“未验证项”） |
+| `src/features/runtime.ts`、`runtime-assembly.ts`、`src/pages/index/index.vue` | `RuntimeStatus` 新增 `storageLabel`，与 `storage` 同源生成“原生双代文件”/“内存（降级，非原生 G0）”；徽标按 `storageLabel` 显示，不再有“原生检查点·内存存储（重启不保留）”的旧文案 |
+| `tsconfig.rules.json` | 纳入 `native-storage.ts` 与 `sha256.ts`，使选择/适配可被 node:test 直接编译运行 |
+| `tests/contracts/native-storage.test.mjs`、`tests/helpers/fakes.mjs`、`tests/contracts/runtime-assembly.test.mjs` | 新增 fake UTS 存储模块与 10 条测试：平台/能力选择、缺函数降级、commit→load 闭环、摘要不一致/写失败/谎报成功均拒绝且不误标已保存、删除不复活、选择描述与真实 Repository 一致、文案一致、纯 JS SHA-256 与 Node crypto 对拍 |
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run test:rules` | **223/223 通过，0 skipped，0 todo**（213 既有 + 10 新增） |
+| `npm run type-check` | 退出 0 |
+| `npm run build:h5` | 退出 0，`DONE Build complete.` |
+| `npm run build:render` | 退出 0，`artifactSha256=52e3859a592db0346dcc2156f90b595ca9285e6113d867a2840165f594824ad0`（与基线一致） |
+| `git diff --check` | 干净 |
+
+原生未验证项（不得当成已通过）：
+
+1. `interface.uts`/`app-android/index.uts` 的 `storageCommitGeneration`/`storageCommitDeleteMarker`/`storageReadUtf8` 等**未编译、未运行**；本机无 HBuilderX/JDK/设备。
+2. 真机 `fsync/rename/dirsync`、强杀后两代恢复、删除竞态、并发保存串行队列（`storageQueueDepth`）未取证。
+3. `interface.uts` 没有独立摘要原语，逻辑侧暂时使用纯 JS/WebCrypto `HashPort`；建议后续在 UTS 导出 `sha256Utf8`（或等价摘要函数）并复用 `MessageDigest`，替换纯 JS 实现后再做真机对拍。
+4. 纯 JS `HashPort` 的正确性由 Node crypto 对拍与已知向量证明；真机 V8 下 `crypto.subtle` 是否存在、纯 JS 性能与字节一致性未实测。
+5. APK 工作区“重启保留作品”与 H5/降级路径的差异未验证；降级路径明确不保留作品。

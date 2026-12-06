@@ -11,6 +11,7 @@ import type { EditRequest, EditResult, Envelope } from '../ports/protocol.js';
 import type { Repository } from '../ports/repository.js';
 import type { Lease, OpenWorkState, Session } from '../ports/session.js';
 import type { ShellEditAction, ShellRuntime, RuntimeStatus, RuntimeStorageKind } from './runtime.js';
+import { storageKindLabel } from './runtime.js';
 import type { SessionBackendDescriptor } from './session-backend.js';
 
 /**
@@ -26,6 +27,8 @@ export type AssembleRuntimeOptions = Readonly<{
   clock: Clock;
   sessionDescriptor: SessionBackendDescriptor;
   storageKind: RuntimeStorageKind;
+  /** 存储后端描述文案；默认按 kind 生成，生产启动层传入选择结果 label。 */
+  storageLabel?: string;
   /** 应用级视图代次；默认新建，生产启动层传入 appLifecycle。 */
   view?: ViewEpochState;
 }>;
@@ -62,6 +65,7 @@ function isWorkState(value: unknown): value is OpenWorkState {
 
 export function assembleShellRuntime(options: AssembleRuntimeOptions): AssembledShellRuntime {
   const { session, repository, clock, sessionDescriptor, storageKind } = options;
+  const storageLabel = options.storageLabel ?? storageKindLabel(storageKind);
   const view = options.view ?? new ViewEpochState();
 
   const load = async (workId: string) => {
@@ -101,6 +105,7 @@ export function assembleShellRuntime(options: AssembleRuntimeOptions): Assembled
   const status = (): RuntimeStatus => ({
     session: sessionDescriptor,
     storage: storageKind,
+    storageLabel,
     ready: readySettled && initError === null,
     error: initError,
   });

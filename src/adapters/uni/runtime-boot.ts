@@ -1,6 +1,5 @@
 import type { Clock } from '../../domain/types.js';
 import { appLifecycle } from '../../application/lifecycle.js';
-import { MemoryRepository } from '../storage/memory.js';
 import { assembleShellRuntime } from '../../features/runtime-assembly.js';
 import type { AssembledShellRuntime } from '../../features/runtime-assembly.js';
 import { installShellRuntime } from '../../features/runtime.js';
@@ -16,13 +15,16 @@ import type {
   SessionBackendDescriptor,
   SessionCapability,
 } from '../../features/session-backend.js';
+import { asNativeStorageModule, createStorageBackend } from './native-storage.js';
+import type { NativeStorageModule, StorageBackendDescriptor } from './native-storage.js';
 
 /**
- * 应用启动装配：解析平台/原生插件，选择 Session 后端，再安装唯一 ShellRuntime。
+ * 应用启动装配：解析平台/原生插件，选择 Session 与存储后端，再安装唯一 ShellRuntime。
  *
- * - Android 且 block-runtime 插件可用：原生进程内检查点；
- * - H5/测试/无插件：内存 Session（降级，明确标记，不冒充原生 G0）；
- * - 本次未接原生存储适配，工作区使用内存 Repository，状态里必须显示“内存存储”。
+ * - Android 且 block-runtime 插件可用：原生进程内检查点 + 原生双代文件 Repository；
+ * - Android 但缺少任一必需存储原语：Session 仍可用原生，存储在 UI 明确标记为内存降级；
+ * - H5/测试/无插件：内存 Session + 内存 Repository（降级，明确标记，不冒充原生 G0）；
+ * - UTS 插件未编译/真机未验证时，装配只证明“选择与降级路径可测”，不是 G0 证据。
  */
 
 type UniBridge = {
@@ -34,12 +36,14 @@ export type DetectedRuntimeEnvironment = Readonly<{
   platform: string;
   capability: SessionCapability;
   nativeModule: NativeCheckpointModule | null;
+  storageModule: NativeStorageModule | null;
 }>;
 
 export type RuntimeBootResult = Readonly<{
   status: RuntimeStatus;
   assembled: AssembledShellRuntime;
   sessionDescriptor: SessionBackendDescriptor;
+  storageDescriptor: StorageBackendDescriptor;
 }>;
 
 function uniBridge(): UniBridge | null {
@@ -57,18 +61,20 @@ export function detectRuntimeEnvironment(): DetectedRuntimeEnvironment {
     platform = 'unknown';
   }
 
-  let nativeModule: NativeCheckpointModule | null = null;
+  let plugin: unknown = null;
   try {
-    const plugin = bridge?.requireNativePlugin ? bridge.requireNativePlugin('block-runtime') : null;
-    nativeModule = asNativeCheckpointModule(plugin);
+    plugin = bridge?.requireNativePlugin ? bridge.requireNativePlugin('block-runtime') : null;
   } catch {
-    nativeModule = null;
+    plugin = null;
   }
+  const nativeModule = asNativeCheckpointModule(plugin);
+  const storageModule = asNativeStorageModule(plugin);
 
   return {
     platform,
     capability: { platform, nativePlugin: nativeModule !== null },
     nativeModule,
+    storageModule,
   };
 }
 
@@ -88,17 +94,27 @@ export function bootShellRuntime(): RuntimeBootResult {
       ? createNativeSession(environment.nativeModule)
       : createMemorySession();
 
-  const repository = new MemoryRepository({
-    leaseAuthority: () => session.currentLease?.() ?? null,
+  const leaseAuthority = () => session.currentLease?.() ?? null;
+  const storageBackend = createStorageBackend({
+    platform: environment.platform,
+    module: environment.storageModule,
+    leaseAuthority,
   });
+
   const assembled = assembleShellRuntime({
     session,
-    repository,
+    repository: storageBackend.repository,
     clock: systemClock,
     sessionDescriptor,
-    storageKind: 'memory',
+    storageKind: storageBackend.descriptor.kind,
+    storageLabel: storageBackend.descriptor.label,
     view: appLifecycle,
   });
   installShellRuntime(assembled.runtime);
-  return { status: assembled.runtime.describe(), assembled, sessionDescriptor };
+  return {
+    status: assembled.runtime.describe(),
+    assembled,
+    sessionDescriptor,
+    storageDescriptor: storageBackend.descriptor,
+  };
 }

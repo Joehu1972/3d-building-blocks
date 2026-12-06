@@ -145,6 +145,8 @@ test('应用组装把 Session 接入 Works/Autosave/Library 并暴露降级状�
 
   assert.equal(assembled.runtime.describe().session.kind, 'in-memory');
   assert.equal(assembled.runtime.describe().storage, 'memory');
+  // 存储文案与 kind 一致：默认按 kind 生成，且不冒充原生双代文件。
+  assert.equal(assembled.runtime.describe().storageLabel, '内存（降级，非原生 G0）');
   await assembled.whenReady();
   assert.equal(assembled.runtime.describe().ready, true);
   assert.equal(assembled.works.currentLease().processSessionId, 'mem-assembly');

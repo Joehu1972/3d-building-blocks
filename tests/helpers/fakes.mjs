@@ -14,6 +14,112 @@ export function nodeHashPort() {
   };
 }
 
+/**
+ * `block-runtime` UTS 存储原语的 fake 模块（不编译 UTS）。
+ * 语义与 app-android/index.uts 对齐：同一作品锁内写临时文件 → 按 payload 复算
+ * expectedSha256 → 读回校验 → 原子替换；任一步失败抛错，绝不返回成功。
+ * 支持故障注入（单次失败/按原语失败）与“谎报成功但未写文件”反例。
+ */
+export function makeFakeNativeStorage(options = {}) {
+  const lease = options.lease ?? { processSessionId: 'native-1', authorityEpoch: 1 };
+  const files = new Map();
+  const calls = [];
+  const faults = new Set();
+  const sha256 = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+  let failNext = null;
+  let skipWriteOnce = false;
+  let depth = 0;
+
+  const assertLease = (candidate) => {
+    if (
+      !candidate ||
+      candidate.processSessionId !== lease.processSessionId ||
+      candidate.authorityEpoch !== lease.authorityEpoch
+    ) {
+      throw new Error('StaleSession');
+    }
+  };
+
+  const commit = (kind, request, tempPath, targetPath) => {
+    calls.push([kind, JSON.parse(JSON.stringify(request))]);
+    if (faults.has(kind)) throw new Error(`injected ${kind} failure`);
+    if (failNext) {
+      const reason = failNext;
+      failNext = null;
+      throw new Error(reason);
+    }
+    const expected = sha256(request.payload);
+    if (expected !== request.expectedSha256) throw new Error('verifyFailed: checksum');
+    if (skipWriteOnce) {
+      skipWriteOnce = false;
+      return { sha256: expected, synced: true, replaced: true };
+    }
+    depth += 1;
+    try {
+      files.set(tempPath, request.payload);
+      if (files.get(tempPath) !== request.payload) throw new Error('verifyFailed: readback');
+      files.set(targetPath, request.payload);
+      files.delete(tempPath);
+      return { sha256: expected, synced: true, replaced: true };
+    } finally {
+      depth -= 1;
+    }
+  };
+
+  const module = {
+    lease,
+    files,
+    calls,
+    failNextCommit(reason = 'injected write failure') {
+      failNext = reason;
+    },
+    failAt(kind) {
+      faults.add(kind);
+    },
+    clearFaults() {
+      faults.clear();
+      failNext = null;
+      skipWriteOnce = false;
+    },
+    skipNextWrite() {
+      skipWriteOnce = true;
+    },
+    storageExists(path) {
+      return files.has(path);
+    },
+    storageReadUtf8(path) {
+      const value = files.get(path);
+      if (value === undefined) throw new Error(`storageMissing: ${path}`);
+      return value;
+    },
+    storageList(dirPath) {
+      const prefix = `${dirPath}/`;
+      const found = new Set();
+      for (const path of files.keys()) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length);
+        found.add(rest.includes('/') ? rest.slice(0, rest.indexOf('/')) : rest);
+      }
+      return [...found].sort();
+    },
+    storageRemove(path) {
+      files.delete(path);
+    },
+    storageCommitGeneration(candidateLease, request) {
+      assertLease(candidateLease);
+      return commit('commitGeneration', request, request.tempPath, request.targetPath);
+    },
+    storageCommitDeleteMarker(candidateLease, request) {
+      assertLease(candidateLease);
+      return commit('commitDeleteMarker', request, request.tempPath, request.markerPath);
+    },
+    storageQueueDepth() {
+      return depth;
+    },
+  };
+  return module;
+}
+
 export function makeDocument(workId, workRev = 0, over = {}) {
   return {
     workId,

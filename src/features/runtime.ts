@@ -15,9 +15,18 @@ import type { SessionBackendDescriptor } from './session-backend.js';
  */
 export type RuntimeStorageKind = 'native' | 'memory' | 'unavailable';
 
+/** 存储状态的唯一文案来源：装配层与启动层都用它，避免“显示原生、实际内存”。 */
+export function storageKindLabel(kind: RuntimeStorageKind): string {
+  if (kind === 'native') return '原生双代文件';
+  if (kind === 'memory') return '内存（降级，非原生 G0）';
+  return '存储不可用';
+}
+
 export type RuntimeStatus = Readonly<{
   session: SessionBackendDescriptor;
   storage: RuntimeStorageKind;
+  /** 与 `storage` 对应的可展示文案（原生双代文件 / 内存降级 / 不可用）。 */
+  storageLabel: string;
   ready: boolean;
   error: string | null;
 }>;

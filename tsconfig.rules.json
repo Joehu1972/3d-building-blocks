@@ -22,6 +22,8 @@
     "src/adapters/storage/migration.ts",
     "src/adapters/storage/memory.ts",
     "src/adapters/storage/repository.ts",
+    "src/adapters/storage/sha256.ts",
+    "src/adapters/uni/native-storage.ts",
     "src/config/**/*.ts",
     "src/diagnostics/**/*.ts",
     "src/features/editor/ui-state.ts",

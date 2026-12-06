@@ -3,7 +3,10 @@ import { SUPPORTED_SCHEMA_VERSION } from '../../domain/validate.js';
 import type {
   CommitReceipt,
   DeletedMarker,
+  DurableCommitPort,
+  DurableWriteResult,
   FilePort,
+  FileReaderPort,
   Generation,
   LoadResult,
   Repository,
@@ -40,10 +43,19 @@ export class StorageError extends Error {
   }
 }
 
+/** 租约权威：可用固定对象（Node 契约测试）或读取当前租约的函数（生产装配）。 */
+export type AuthoritySource = LeaseAuthority | (() => LeaseAuthority | null);
+
 export type StorageRepositoryOptions = Readonly<{
-  files: FilePort;
+  /** 只读/清理端口；未提供 durable 时必须同时具备写入原语（FilePort）。 */
+  files: FileReaderPort;
   hash: HashPort;
-  authority: LeaseAuthority;
+  authority: AuthoritySource;
+  /**
+   * 原生可靠提交端口（Android UTS `storageCommitGeneration`/`storageCommitDeleteMarker`）。
+   * 提供时提交/删除走整段原子原语，`files` 只需读/删能力；不提供时走本文件的 FilePort 协议。
+   */
+  durable?: DurableCommitPort;
 }>;
 
 type SlotState = Readonly<{
@@ -77,16 +89,19 @@ function isPositiveInteger(value: unknown): value is number {
 }
 
 /**
- * 私有双代参考实现（Node 契约测试与逻辑侧装配使用；Android 由 UTS 插件实现同一协议）。
+ * 私有双代参考实现（Node 契约测试与逻辑侧装配使用）。
  * - 每作品串行：同一作品只有一个提交/删除事务；
  * - 分配 storageSeq、写全新临时文件、fsync/close、读回校验、替换较旧/无效槽、目录同步、
  *   确认新代可读后才返回 receipt；最新好代全程保留；
+ * - Android 由 UTS 插件在作品锁内执行同样的“临时文件→同步→读回→替换→目录同步”，
+ *   经 `durable` 端口接入，槽位选择/编码校验/删除墓碑仍由本文件唯一裁决；
  * - 缓存更新失败不否定可靠提交；删除标记是线性化点，之后提交/读取不再复活作品。
  */
 export class StorageRepository implements Repository {
-  private readonly files: FilePort;
+  private readonly files: FileReaderPort;
   private readonly hash: HashPort;
-  private readonly authority: LeaseAuthority;
+  private readonly authority: AuthoritySource;
+  private readonly durable: DurableCommitPort | null;
   private readonly locks = new Map<string, Promise<void>>();
   private readonly tombstones = new Set<string>();
   private cacheSeq = 0;
@@ -95,6 +110,7 @@ export class StorageRepository implements Repository {
     this.files = options.files;
     this.hash = options.hash;
     this.authority = options.authority;
+    this.durable = options.durable ?? null;
   }
 
   async load(workId: string): Promise<LoadResult> {
@@ -159,12 +175,28 @@ export class StorageRepository implements Repository {
       );
       const bytes = await encodeGeneration(generation, this.hash);
       const target = this.chooseTargetSlot(slots);
+      const targetPath = generationPath(workId, target);
       const tempPath = `${workDirectory(workId)}/pending-${saveId}.tmp`;
 
       try {
-        await this.writeVerified(tempPath, bytes);
-        await this.files.replace(tempPath, generationPath(workId, target));
-        await this.files.syncDir(workDirectory(workId));
+        if (this.durable) {
+          const expectedSha256 = await this.hash.sha256(bytes);
+          await this.durableCommit(() =>
+            this.durable!.commitGeneration(lease, {
+              workId,
+              saveId,
+              tempPath,
+              targetPath,
+              payload: decoder.decode(bytes),
+              expectedSha256,
+            })
+          );
+        } else {
+          const files = this.requireWritable();
+          await this.writeVerified(files, tempPath, bytes);
+          await files.replace(tempPath, targetPath);
+          await files.syncDir(workDirectory(workId));
+        }
         const confirmed = await this.readSlot(workId, target);
         if (confirmed.state !== 'ok' || confirmed.generation === null) {
           throw new StorageError('ConfirmFailed');
@@ -209,11 +241,27 @@ export class StorageRepository implements Repository {
       const checksum = await this.hash.sha256(encoder.encode(canonicalJson(draft)));
       const bytes = encoder.encode(canonicalJson({ ...draft, checksum }));
       const tempPath = `${workDirectory(workId)}/pending-delete-${requestId}.tmp`;
+      const markerPath = deleteMarkerPath(workId);
 
       try {
-        await this.writeVerified(tempPath, bytes);
-        await this.files.replace(tempPath, deleteMarkerPath(workId));
-        await this.files.syncDir(workDirectory(workId));
+        if (this.durable) {
+          const expectedSha256 = await this.hash.sha256(bytes);
+          await this.durableCommit(() =>
+            this.durable!.commitDeleteMarker(lease, {
+              workId,
+              requestId,
+              tempPath,
+              markerPath,
+              payload: decoder.decode(bytes),
+              expectedSha256,
+            })
+          );
+        } else {
+          const files = this.requireWritable();
+          await this.writeVerified(files, tempPath, bytes);
+          await files.replace(tempPath, markerPath);
+          await files.syncDir(workDirectory(workId));
+        }
         const confirmed = await this.readMarker(workId);
         if (confirmed.state !== 'valid' || confirmed.marker.requestId !== requestId) {
           throw new StorageError('DeleteConfirmFailed');
@@ -253,11 +301,41 @@ export class StorageRepository implements Repository {
   }
 
   private assertLease(lease: Lease): void {
-    if (lease.processSessionId !== this.authority.processSessionId) {
+    const authority = this.currentAuthority();
+    if (!authority) throw new StorageError('StaleSession');
+    if (lease.processSessionId !== authority.processSessionId) {
       throw new StorageError('StaleSession');
     }
-    if (lease.authorityEpoch !== this.authority.authorityEpoch) {
+    if (lease.authorityEpoch !== authority.authorityEpoch) {
       throw new StorageError('StaleSession');
+    }
+  }
+
+  private currentAuthority(): LeaseAuthority | null {
+    return typeof this.authority === 'function' ? this.authority() : this.authority;
+  }
+
+  /** 未提供原生原子提交端口时，必须能对正式槽逐文件写入。 */
+  private requireWritable(): FilePort {
+    const files = this.files as Partial<FilePort>;
+    if (
+      typeof files.create !== 'function' ||
+      typeof files.write !== 'function' ||
+      typeof files.fsync !== 'function' ||
+      typeof files.close !== 'function' ||
+      typeof files.replace !== 'function' ||
+      typeof files.syncDir !== 'function'
+    ) {
+      throw new StorageError('FileWriterMissing');
+    }
+    return this.files as FilePort;
+  }
+
+  private async durableCommit(commit: () => Promise<DurableWriteResult>): Promise<void> {
+    const result = await commit();
+    if (result.synced !== true || result.replaced !== true) {
+      // 原生侧只能返回“已同步且已替换”；否则按提交失败处理，绝不标记已保存。
+      throw new StorageError('UnverifiedNativeCommit');
     }
   }
 
@@ -357,15 +435,15 @@ export class StorageRepository implements Repository {
     };
   }
 
-  private async writeVerified(path: string, bytes: Uint8Array): Promise<void> {
-    const handle = await this.files.create(path);
+  private async writeVerified(files: FilePort, path: string, bytes: Uint8Array): Promise<void> {
+    const handle = await files.create(path);
     try {
-      await this.files.write(handle, bytes);
-      await this.files.fsync(handle);
+      await files.write(handle, bytes);
+      await files.fsync(handle);
     } finally {
-      await this.files.close(handle);
+      await files.close(handle);
     }
-    const readBack = await this.files.readback(path);
+    const readBack = await files.readback(path);
     if (!bytesEqual(readBack, bytes)) throw new StorageError('ReadbackMismatch');
   }
 

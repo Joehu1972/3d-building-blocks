@@ -155,7 +155,8 @@ const sceneStyle = computed(() => ({
 
 /**
  * 状态区分：内存 Session（H5/无插件）必须显式标注为降级，不能显示成原生通过；
- * 原生 Session 若仍使用内存存储，也要说明重启后作品不保留。
+ * 原生 Session 的存储状态也按 `storageLabel` 显示“原生双代文件”或“内存（降级，非原生 G0）”。
+ * 原生双代路径尚未在真机 APK 验证，徽标只描述装配选择，不是 G0 证据。
  */
 const runtimeBadge = computed(() => {
   const status = runtimeRef.value?.describe();
@@ -165,7 +166,7 @@ const runtimeBadge = computed(() => {
   if (status.session.kind === 'in-memory') {
     return '内存检查点（降级，非原生 G0）';
   }
-  return status.storage === 'memory' ? '原生检查点 · 内存存储（重启不保留）' : '原生检查点';
+  return `原生检查点 · ${status.storageLabel}`;
 });
 
 function measureLayout(): void {
