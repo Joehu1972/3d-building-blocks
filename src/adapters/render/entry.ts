@@ -60,6 +60,7 @@ export function createRenderApi(): RenderApi {
     replace: (document: WorkDocument) => scene.replace(document),
     suspend: () => scene.suspend(),
     dispose: () => scene.dispose(),
+    setQuality: (quality) => scene.setQuality(quality),
     pick: (screen) => scene.pick(screen),
     resolvePreview: (q, options) => scene.resolvePreview(q, options),
     setCandidate: (token) => scene.setCandidate(token),
@@ -86,6 +87,7 @@ export const activate = api.activate;
 export const replace = api.replace;
 export const suspend = api.suspend;
 export const dispose = api.dispose;
+export const setQuality = api.setQuality;
 export const pick = api.pick;
 export const resolvePreview = api.resolvePreview;
 export const setCandidate = api.setCandidate;

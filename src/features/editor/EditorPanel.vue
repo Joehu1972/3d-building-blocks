@@ -82,6 +82,12 @@
 
     <view class="tray" :style="trayStyle">
       <view class="tray__head">
+        <image
+          v-if="quality === 'high'"
+          class="island-strip"
+          src="/static/game/island/island.png"
+          mode="aspectFill"
+        />
         <text class="tray__title">材料</text>
         <button class="target-button compact" @click="rotateMaterial">转材料</button>
       </view>
@@ -95,7 +101,8 @@
           :disabled="state.mode === 'observe'"
           @click="pickShape(shape.typeId)"
         >
-          {{ shortName(shape.typeId) }}
+          <view class="shape-glyph" :style="glyphStyle(shape)" />
+          <text class="shape-label">{{ shortName(shape.typeId) }}</text>
         </button>
       </view>
       <view class="tray__pager">
@@ -113,6 +120,13 @@
         </button>
       </view>
     </view>
+
+    <image
+      class="companion"
+      :class="{ happy: companion === 'happy', soft: reduceMotion }"
+      :src="companionSrc"
+      mode="aspectFit"
+    />
 
     <view v-if="pulse > 0" :key="pulse" class="pulse" :class="{ soft: reduceMotion }">完成</view>
   </view>
@@ -137,6 +151,8 @@ const props = defineProps<{
   page: number;
   pulse: number;
   reduceMotion: boolean;
+  companion: 'idle' | 'happy';
+  quality: 'high' | 'low';
 }>();
 
 const emit = defineEmits<{
@@ -163,6 +179,12 @@ const visibleShapes = computed(() => {
   const start = safePage.value * itemsPerPage.value;
   return CATALOG.slice(start, start + itemsPerPage.value);
 });
+
+const companionSrc = computed(() =>
+  props.companion === 'happy'
+    ? '/static/game/companion/bear-happy.png'
+    : '/static/game/companion/bear.png'
+);
 
 const toolbarStyle = computed(() => ({
   left: `${props.layout.safeArea.x}px`,
@@ -219,10 +241,24 @@ function changePage(delta: number): void {
 }
 
 function shortName(typeId: string): string {
-  return typeId.replace('brick-', '砖').replace('tall-', '高砖').replace('roof-', '屋顶');
+  const [width, height] = typeId.split('-').slice(1);
+  if (typeId.startsWith('roof-')) return `坡${width}×${height}`;
+  if (typeId.startsWith('tall-')) return `高${width}×${height}`;
+  return `砖${width}×${height}`;
 }
 
-defineExpose({ armPlace, pickShape, pickColor, rotateMaterial, changePage });
+/** 用 CSS 尺寸表达形状 footprint（图标+短标签），不新增运行时远端资源。 */
+function glyphStyle(shape: (typeof CATALOG)[number]): Record<string, string> {
+  const width = Math.min(38, 12 + shape.size[0] * 9);
+  const height = Math.min(30, 10 + shape.size[2] * 7);
+  return {
+    width: `${width}px`,
+    height: `${height}px`,
+    borderRadius: shape.top.length === 0 ? '4px 4px 10px 10px' : '7px',
+  };
+}
+
+defineExpose({ armPlace, pickShape, pickColor, rotateMaterial, changePage, glyphStyle });
 </script>
 
 <style scoped>
@@ -302,6 +338,12 @@ defineExpose({ armPlace, pickShape, pickColor, rotateMaterial, changePage });
   flex-direction: column;
   gap: 8px;
 }
+.island-strip {
+  width: 84px;
+  height: 40px;
+  border-radius: 8px;
+  flex: none;
+}
 .tray__title {
   font-size: 14px;
   color: #4a3b2a;
@@ -316,13 +358,28 @@ defineExpose({ armPlace, pickShape, pickColor, rotateMaterial, changePage });
 .shape-button {
   min-width: 48px;
   min-height: 48px;
-  padding: 0 6px;
+  padding: 2px 6px;
   border-radius: 10px;
   border: none;
   background: #fffdf8;
   color: #4a3b2a;
   font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   box-shadow: inset 0 0 0 1px rgba(120, 95, 60, 0.18);
+}
+.shape-glyph {
+  background: #e9c98f;
+  border: 1px solid rgba(120, 95, 60, 0.28);
+  box-sizing: border-box;
+}
+.shape-label {
+  font-size: 11px;
+  line-height: 1;
+  color: #6b5a45;
 }
 .shape-button.active {
   background: #ffe3b8;
@@ -330,6 +387,34 @@ defineExpose({ armPlace, pickShape, pickColor, rotateMaterial, changePage });
 .page-label {
   font-size: 13px;
   color: #6b5a45;
+}
+.companion {
+  position: absolute;
+  right: 16px;
+  bottom: 96px;
+  width: 104px;
+  height: 104px;
+  pointer-events: none;
+  z-index: 6;
+  transition: transform 160ms ease-out;
+}
+.companion.happy {
+  animation: companion-hop 260ms ease-out;
+}
+.companion.soft {
+  animation: none;
+  transition: none;
+}
+@keyframes companion-hop {
+  from {
+    transform: translateY(6px) scale(0.96);
+  }
+  55% {
+    transform: translateY(-6px) scale(1.05);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
 }
 .pulse {
   position: absolute;

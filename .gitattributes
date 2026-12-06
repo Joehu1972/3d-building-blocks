@@ -1,0 +1,3 @@
+# 本地离线游戏资产按原始字节保存，避免换行转换破坏 licenses.json 的 SHA-256。
+src/static/game/** -text
+src/static/logo.png -text

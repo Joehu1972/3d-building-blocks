@@ -490,6 +490,12 @@ export default {
         this.dispatch({ kind: 'CommitResult', status: packet.status });
         return;
       }
+      if (kind === 'quality') {
+        if (this.api && typeof this.api.setQuality === 'function') {
+          this.api.setQuality(packet.quality === 'low' ? 'low' : 'high');
+        }
+        return;
+      }
       if (kind === 'native-probe') {
         // 逻辑侧执行原生探针；视图只报告真实 WebGL2 能力。
         this.emit({ kind: 'native-probe-requested' });

@@ -10,6 +10,7 @@
 
     <view v-if="view === 'library'" class="library-view" :style="libraryStyle">
       <view class="library-bar">
+        <image class="app-logo" src="/static/logo.png" mode="aspectFit" />
         <text class="app-title">积木小岛</text>
         <button class="target-button" @click="showSettings = true">设置</button>
       </view>
@@ -36,6 +37,8 @@
         :page="page"
         :pulse="pulse"
         :reduce-motion="settings.reduceMotion"
+        :companion="companion"
+        :quality="settings.quality"
         @intent="onIntent"
         @page-change="onPageChange"
         @leave="leaveEditor"
@@ -70,6 +73,7 @@ import type { AppSettings, FeedbackEvent } from '../../features/feedback/feedbac
 import { shellRuntime } from '../../features/runtime.js';
 import type { ShellEditAction, ShellRuntime } from '../../features/runtime.js';
 import { viewOutbox } from '../../adapters/uni/bridge.js';
+import { createLocalAudioSink } from '../../features/feedback/audio.js';
 import WorkList from '../../features/library/WorkList.vue';
 import EditorPanel from '../../features/editor/EditorPanel.vue';
 import SettingsPanel from '../../features/settings/SettingsPanel.vue';
@@ -95,16 +99,37 @@ const showSettings = ref(false);
 const settings = ref<AppSettings>(appSettings.get());
 const scenePacket = ref<Record<string, any> | undefined>(undefined);
 const pulse = ref(0);
+const companion = ref<'idle' | 'happy'>('idle');
 const notice = ref('');
 let sequence = 0;
 const unsubscribers: Array<() => void> = [];
+const audio = createLocalAudioSink();
+let companionTimer: ReturnType<typeof setTimeout> | null = null;
+let companionSoundTimer: ReturnType<typeof setTimeout> | null = null;
 
 const feedback = new Feedback({
   sink: {
-    visual: (_event: FeedbackEvent) => {
+    visual: (event: FeedbackEvent) => {
       pulse.value += 1;
+      if (!event.companion) return;
+      // 伙伴反应 <1s：立即切换表情，900ms 后回到待机；reduceMotion 只去掉弹跳。
+      companion.value = 'happy';
+      if (companionTimer) clearTimeout(companionTimer);
+      companionTimer = setTimeout(() => {
+        companion.value = 'idle';
+        companionTimer = null;
+      }, 900);
     },
-    // 正式本地短音素材留 T16；首版只用无声音占位视觉验证 accepted 事件链。
+    // 仅新的 accepted 编辑播放本地自制短音；静音由 Feedback 计划层拦截。
+    sound: (_operationId: string, plan) => {
+      audio.playPlace();
+      if (!plan.companion) return;
+      if (companionSoundTimer) clearTimeout(companionSoundTimer);
+      companionSoundTimer = setTimeout(() => {
+        audio.playCompanion();
+        companionSoundTimer = null;
+      }, plan.companionDelayMs);
+    },
   },
   settings: settings.value,
 });
@@ -262,6 +287,7 @@ function enterEditor(state: OpenWorkState): void {
   view.value = 'editor';
   showSettings.value = false;
   prepareScene(state.document, state.resumePrefs);
+  sendScene('quality', { quality: settings.value.quality });
 }
 
 async function onCreate(): Promise<void> {
@@ -476,7 +502,8 @@ function onRenderError(reason: string): void {
 
 function onSettingsChange(patch: Partial<AppSettings>): void {
   settings.value = appSettings.set(patch);
-  feedback.setSettings(patch);
+  feedback.setSettings(settings.value);
+  if (view.value === 'editor') sendScene('quality', { quality: settings.value.quality });
 }
 
 function onLayoutChanged(): void {
@@ -497,6 +524,16 @@ function teardown(): void {
     }
   }
   unsubscribers.length = 0;
+  if (companionTimer) {
+    clearTimeout(companionTimer);
+    companionTimer = null;
+  }
+  if (companionSoundTimer) {
+    clearTimeout(companionSoundTimer);
+    companionSoundTimer = null;
+  }
+  audio.dispose();
+  companion.value = 'idle';
   try {
     uni.offWindowResize(resizeHandler);
   } catch {
@@ -568,11 +605,17 @@ defineExpose({ onIntent, onCreate, onOpen, leaveEditor, onLayoutChanged });
 .library-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 12px 16px 0;
 }
+.app-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex: none;
+}
 .app-title {
+  flex: 1;
   font-size: 24px;
   font-weight: 700;
   color: #3d3328;

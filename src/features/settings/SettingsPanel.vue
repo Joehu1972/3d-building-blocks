@@ -13,7 +13,14 @@
         <text>{{ settings.reduceMotion ? '开（保留结果）' : '关' }}</text>
       </button>
 
-      <text class="settings-panel__note">默认不震动。声音素材将在后续内容阶段接入，当前只用本地占位反馈。</text>
+      <button class="target-row" @click="toggleQuality">
+        <text>画面质量</text>
+        <text>{{ settings.quality === 'low' ? '低（只减装饰/阴影/分辨率）' : '高' }}</text>
+      </button>
+
+      <text class="settings-panel__note">
+        默认不震动。落位与伙伴音效均为包内自制短音，静音只去声音、保留完整视觉；低质量不减触点、规则精度和轮廓。
+      </text>
 
       <button class="target-row primary" @click="emit('close')">完成</button>
     </view>
@@ -35,7 +42,11 @@ function toggle(key: 'sound' | 'reduceMotion'): void {
   emit('change', { [key]: !props.settings[key] });
 }
 
-defineExpose({ toggle });
+function toggleQuality(): void {
+  emit('change', { quality: props.settings.quality === 'low' ? 'high' : 'low' });
+}
+
+defineExpose({ toggle, toggleQuality });
 </script>
 
 <style scoped>

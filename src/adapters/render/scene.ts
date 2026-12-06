@@ -14,6 +14,7 @@ import type {
   SurfaceHit,
 } from './candidates.js';
 import { pickHits, rayFromScreen } from './picking.js';
+import { islandDecor } from '../../features/content/island.js';
 
 /**
  * 渲染入口契约：只消费权威快照，不提供任何写作品/历史的接口。
@@ -25,7 +26,11 @@ export interface SceneView {
   replace(document: WorkDocument): void;
   suspend(): void;
   dispose(): void;
+  /** T16：低质量只减装饰/阴影/渲染分辨率，不减触点/规则精度/轮廓。 */
+  setQuality(quality: SceneQuality): void;
 }
+
+export type SceneQuality = 'high' | 'low';
 
 /** T08 视图侧候选接口：拾取、求解、呈现门控与移动原位轮廓。 */
 export interface ScenePlacement {
@@ -76,12 +81,34 @@ function geometryFor(shape: ShapeDefinition): THREE.BufferGeometry {
       positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     }
   }
+  // T16 圆润玩具表现：在真实顶接点加凸点。凸点只属于渲染几何，
+  // 不改变目录顶点/碰撞/接点，规则侧仍使用 CATALOG 原始凸体。
+  if (shape.top.length > 0) {
+    const studRadius = 0.15;
+    const studHeight = 0.1;
+    for (const point of shape.top) {
+      const stud = new THREE.CylinderGeometry(studRadius, studRadius, studHeight, 8, 1, false);
+      stud.translate(point[0], point[1] + studHeight / 2 - 0.004, point[2]);
+      appendPositions(positions, stud);
+      stud.dispose();
+    }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
   return geometry;
+}
+
+/** 把任意几何的三角顶点追加到平面坐标数组；输入几何按需转非索引。 */
+function appendPositions(target: number[], geometry: THREE.BufferGeometry): void {
+  const source = geometry.index !== null ? geometry.toNonIndexed() : geometry;
+  const attribute = source.getAttribute('position');
+  for (let i = 0; i < attribute.count; i += 1) {
+    target.push(attribute.getX(i), attribute.getY(i), attribute.getZ(i));
+  }
+  if (source !== geometry) source.dispose();
 }
 
 const QUARTER_TURN = Math.PI / 2;
@@ -130,6 +157,11 @@ export class Scene implements SceneView, ScenePlacement {
   private crossGeometry: THREE.BufferGeometry | null = null;
   private lastCanvasWidth = 0;
   private lastCanvasHeight = 0;
+  // T16：温暖小岛/伙伴/固定装饰与质量档。装饰不进入拾取与规则。
+  private quality: SceneQuality = 'high';
+  private decor: THREE.Group | null = null;
+  private readonly decorGeometries: THREE.BufferGeometry[] = [];
+  private readonly decorMaterials: THREE.Material[] = [];
 
   async prepare(canvas: HTMLCanvasElement): Promise<void> {
     if (this.renderer) return;
@@ -145,9 +177,8 @@ export class Scene implements SceneView, ScenePlacement {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, 2));
+    this.applyPixelRatio();
     this.renderer.setClearColor(0xbfe3f7, 1);
-
     this.scene = new THREE.Scene();
     this.camera = createRenderCamera(canvas.clientWidth / Math.max(1, canvas.clientHeight));
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.1));
@@ -229,9 +260,27 @@ export class Scene implements SceneView, ScenePlacement {
     this.lifetime?.suspend();
   }
 
+  /**
+   * 质量档：低质量只降低渲染分辨率并隐藏固定装饰/阴影相关对象；
+   * 触点尺寸、规则精度、轮廓/预览/层标记由各自路径保证，不在这里降级。
+   */
+  setQuality(quality: SceneQuality): void {
+    this.quality = quality === 'low' ? 'low' : 'high';
+    this.applyPixelRatio();
+    if (this.decor) this.decor.visible = this.quality === 'high';
+    this.renderFrame();
+  }
+
+  private applyPixelRatio(): void {
+    if (!this.renderer) return;
+    const ratio = this.quality === 'low' ? 1 : Math.min(globalThis.devicePixelRatio ?? 1, 2);
+    this.renderer.setPixelRatio(ratio);
+  }
+
   dispose(): void {
     this.clearPresented();
     this.setMoveSource(null);
+    this.disposeDecor();
     this.lifetime?.dispose();
     this.instances?.dispose();
     this.instances = null;
@@ -544,6 +593,153 @@ export class Scene implements SceneView, ScenePlacement {
     this.moveOutlineMaterial = material;
   }
 
+  /**
+   * T16 固定装饰：小岛底座、树/石/花与一只小熊。全部位于可搭建边界之外或地面以下，
+   * 不进入拾取目标、不提供支撑、不发任务，也不改动目录/规则/存档。
+   */
+  private ensureDecor(board: BoardSpec): void {
+    this.disposeDecor();
+    if (!this.scene) return;
+    const group = new THREE.Group();
+    group.name = 'island-decor';
+    const center = boardCenter(board);
+    const baseRadius = Math.max(board.width, board.depth) * 0.72;
+    const sand = this.decorMaterial(0xe8cfa0);
+    const base = this.addDecorMesh(
+      group,
+      new THREE.CylinderGeometry(baseRadius, baseRadius * 1.06, 1.0, 48),
+      sand
+    );
+    base.position.set(center[0], -0.58, center[2]);
+    const grass = this.addDecorMesh(
+      group,
+      new THREE.CylinderGeometry(baseRadius * 0.98, baseRadius * 0.98, 0.16, 48),
+      this.decorMaterial(0x9fce8a)
+    );
+    grass.position.set(center[0], -0.08, center[2]);
+
+    for (const decor of islandDecor(board)) {
+      switch (decor.kind) {
+        case 'tree':
+          this.addTree(group, decor.x, decor.z);
+          break;
+        case 'rock':
+          this.addRock(group, decor.x, decor.z);
+          break;
+        case 'flower':
+          this.addFlower(group, decor.x, decor.z, decor.color);
+          break;
+        case 'bear':
+          this.addBear(group, decor.x, decor.z);
+          break;
+        default:
+          break;
+      }
+    }
+
+    group.visible = this.quality === 'high';
+    this.scene.add(group);
+    this.decor = group;
+  }
+
+  private decorMaterial(color: number): THREE.MeshLambertMaterial {
+    const material = new THREE.MeshLambertMaterial({ color });
+    this.decorMaterials.push(material);
+    return material;
+  }
+
+  private addDecorMesh(
+    parent: THREE.Group,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material
+  ): THREE.Mesh {
+    const mesh = new THREE.Mesh(geometry, material);
+    parent.add(mesh);
+    this.decorGeometries.push(geometry);
+    return mesh;
+  }
+
+  private addTree(parent: THREE.Group, x: number, z: number): void {
+    const trunk = this.addDecorMesh(
+      parent,
+      new THREE.CylinderGeometry(0.16, 0.24, 1.05, 8),
+      this.decorMaterial(0x8a5a36)
+    );
+    trunk.position.set(x, 0.52, z);
+    const lower = this.addDecorMesh(
+      parent,
+      new THREE.ConeGeometry(0.98, 2.0, 10),
+      this.decorMaterial(0x6fae6a)
+    );
+    lower.position.set(x, 1.85, z);
+    const upper = this.addDecorMesh(
+      parent,
+      new THREE.ConeGeometry(0.64, 1.2, 10),
+      this.decorMaterial(0x8ccf7f)
+    );
+    upper.position.set(x, 2.78, z);
+  }
+
+  private addRock(parent: THREE.Group, x: number, z: number): void {
+    const rock = this.addDecorMesh(
+      parent,
+      new THREE.DodecahedronGeometry(0.64, 0),
+      this.decorMaterial(0x949aa2)
+    );
+    rock.position.set(x, 0.46, z);
+    rock.scale.set(1.1, 0.78, 1);
+  }
+
+  private addFlower(parent: THREE.Group, x: number, z: number, color: number): void {
+    const stem = this.addDecorMesh(
+      parent,
+      new THREE.CylinderGeometry(0.035, 0.045, 0.42, 6),
+      this.decorMaterial(0x6fae6a)
+    );
+    stem.position.set(x, 0.21, z);
+    const petal = this.addDecorMesh(
+      parent,
+      new THREE.SphereGeometry(0.17, 8, 6),
+      this.decorMaterial(color)
+    );
+    petal.position.set(x, 0.46, z);
+  }
+
+  private addBear(parent: THREE.Group, x: number, z: number): void {
+    const fur = this.decorMaterial(0xc9946a);
+    const cream = this.decorMaterial(0xf2dfc4);
+    const dark = this.decorMaterial(0x3f3028);
+    const body = this.addDecorMesh(parent, new THREE.SphereGeometry(0.55, 16, 12), fur);
+    body.position.set(x, 0.72, z);
+    body.scale.set(1, 1.15, 0.85);
+    const head = this.addDecorMesh(parent, new THREE.SphereGeometry(0.42, 16, 12), fur);
+    head.position.set(x, 1.43, z);
+    const leftEar = this.addDecorMesh(parent, new THREE.SphereGeometry(0.17, 10, 8), fur);
+    leftEar.position.set(x - 0.3, 1.72, z);
+    const rightEar = this.addDecorMesh(parent, new THREE.SphereGeometry(0.17, 10, 8), fur);
+    rightEar.position.set(x + 0.3, 1.72, z);
+    const muzzle = this.addDecorMesh(parent, new THREE.SphereGeometry(0.2, 12, 8), cream);
+    muzzle.position.set(x, 1.34, z + 0.34);
+    muzzle.scale.set(1, 0.8, 0.8);
+    const leftEye = this.addDecorMesh(parent, new THREE.SphereGeometry(0.055, 8, 6), dark);
+    leftEye.position.set(x - 0.14, 1.5, z + 0.36);
+    const rightEye = this.addDecorMesh(parent, new THREE.SphereGeometry(0.055, 8, 6), dark);
+    rightEye.position.set(x + 0.14, 1.5, z + 0.36);
+    const leftArm = this.addDecorMesh(parent, new THREE.SphereGeometry(0.16, 10, 8), fur);
+    leftArm.position.set(x - 0.52, 0.85, z);
+    const rightArm = this.addDecorMesh(parent, new THREE.SphereGeometry(0.16, 10, 8), fur);
+    rightArm.position.set(x + 0.52, 0.85, z);
+  }
+
+  private disposeDecor(): void {
+    if (this.decor && this.scene) this.scene.remove(this.decor);
+    this.decor = null;
+    for (const geometry of this.decorGeometries) geometry.dispose();
+    this.decorGeometries.length = 0;
+    for (const material of this.decorMaterials) material.dispose();
+    this.decorMaterials.length = 0;
+  }
+
   private meshPort(): InstanceMeshPort {    return {
       allocate: (typeId, capacity) => {
         if (!this.scene) return;
@@ -624,6 +820,7 @@ export class Scene implements SceneView, ScenePlacement {
     group.add(grid);
     this.scene.add(group);
     this.board = group;
+    this.ensureDecor(board);
   }
 
   private resize(): void {

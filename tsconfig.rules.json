@@ -25,6 +25,7 @@
     "src/diagnostics/**/*.ts",
     "src/features/editor/ui-state.ts",
     "src/features/editor/layout.ts",
+    "src/features/content/island.ts",
     "src/features/feedback/feedback.ts"
   ]
 }
