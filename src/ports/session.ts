@@ -5,12 +5,19 @@ import type { EditRequest, EditResult, Envelope } from './protocol.js';
 /** 原生进程内检查点租约：进程会话 + 逻辑权威代次。 */
 export type Lease = Readonly<{ processSessionId: string; authorityEpoch: number }>;
 
+/**
+ * 检查点同时保存作品文档、继续偏好、历史与最近结果；
+ * 同一作品的所有写入在原生作品锁内串行，旧租约写入必须被拒绝。
+ */
 export type OpenWorkState = Readonly<{
   document: WorkDocument;
   resumePrefs: ResumePrefs;
   prefsSeq: number;
   history: HistoryState;
 }>;
+
+/** 查询结果：unknown 只重发原请求，expired 要求权威全量对账。 */
+export type QueriedResult = EditResult | 'unknown' | 'expired';
 
 export interface Session {
   acquire(): Promise<{ lease: Lease; works: readonly OpenWorkState[] }>;
@@ -20,5 +27,11 @@ export interface Session {
     request: EditRequest | Envelope,
     result: EditResult
   ): Promise<void>;
-  query(lease: Lease, workId: string, requestId: string): Promise<EditResult | 'unknown' | 'expired'>;
+  /**
+   * 按原 requestId 查询结果。结果索引按 process/work/request 保留，
+   * 同进程 acquire 新租约后仍可查询旧 requestId；旧租约本身返回 expired。
+   */
+  query(lease: Lease, workId: string, requestId: string): Promise<QueriedResult>;
+  /** 逻辑运行时主动退出：之后旧租约的回调与写入都必须被原生侧拒绝。 */
+  release?(lease: Lease): void;
 }

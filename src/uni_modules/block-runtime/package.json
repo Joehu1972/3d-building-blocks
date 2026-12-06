@@ -1,0 +1,19 @@
+{
+  "id": "block-runtime",
+  "displayName": "积木小岛原生运行时",
+  "version": "0.1.0",
+  "description": "进程内检查点、租约与私有文件可靠写读能力；不实现玩法规则。",
+  "keywords": ["block-runtime", "uts", "android"],
+  "dcloudext": {
+    "type": "uts",
+    "sale": {
+      "regular": { "price": "0.00" },
+      "sourcecode": { "price": "0.00" }
+    },
+    "npm": { "url": "" },
+    "uts": {
+      "android": { "minSdkVersion": 21 },
+      "ios": { "minVersion": 12 }
+    }
+  }
+}

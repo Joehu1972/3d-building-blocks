@@ -4,8 +4,12 @@ import { applyEditCommand } from '../domain/commands.js';
 import { History } from '../domain/history.js';
 import { Rules } from '../domain/rules.js';
 import type { RuleIntent } from '../domain/rules.js';
+import {
+  dedupeKey,
+  operationDigest,
+} from '../ports/protocol.js';
 import type { EditRequest, EditResult, Envelope, MutationRequest } from '../ports/protocol.js';
-import type { Lease, OpenWorkState, Session } from '../ports/session.js';
+import type { Lease, OpenWorkState, QueriedResult, Session } from '../ports/session.js';
 
 export type WorkEvent =
   | Readonly<{ kind: 'accepted'; operationId: string; result: EditResult }>
@@ -33,6 +37,12 @@ type Change = Readonly<{
   blocks: WorkDocument['blocks'];
 }>;
 
+type LedgerEntry = Readonly<{
+  requestId: string;
+  digest: string;
+  result: EditResult;
+}>;
+
 function rejected(workId: string, requestId: string, reason: string): EditResult {
   return { status: 'rejected', workId, requestId, reason };
 }
@@ -40,6 +50,13 @@ function rejected(workId: string, requestId: string, reason: string): EditResult
 /**
  * 逻辑侧唯一编辑权威：每件打开作品持有权威快照、修订与历史。
  * 所有编辑经 Rules 复核、写入原生检查点确认后才原子发布；失败保留旧状态。
+ *
+ * 协议隔离：
+ * - 去重键 (processSessionId, authorityEpoch, workId, operationId) 同时保存
+ *   requestId、操作摘要和结果；相同 ID 同负载返回原结果，异负载 RequestConflict。
+ * - 校验顺序为：租约 → 去重 → operationSeq 高水位 → 打开状态 → expectedWorkRev。
+ *   否则重试会被自己已提交的新修订错误拒绝。
+ * - 每 view 维护 operationSeq 高水位，旧序号不得当作新操作执行。
  */
 export class Works {
   private readonly session: Session;
@@ -48,6 +65,8 @@ export class Works {
   private lease: Lease | null = null;
   private readonly states = new Map<string, OpenWorkState>();
   private readonly listeners = new Set<(event: WorkEvent) => void>();
+  private readonly ledger = new Map<string, LedgerEntry>();
+  private readonly watermarks = new Map<string, number>();
 
   constructor(options: WorksOptions) {
     this.session = options.session;
@@ -91,25 +110,56 @@ export class Works {
     };
   }
 
+  /** 查询已保存结果；只有当前租约有效时才允许，旧租约返回 expired。 */
+  async lookup(
+    request: Readonly<{
+      processSessionId: string;
+      authorityEpoch: number;
+      workId: string;
+      requestId: string;
+    }>
+  ): Promise<QueriedResult> {
+    if (!this.lease) return 'expired';
+    if (
+      request.processSessionId !== this.lease.processSessionId ||
+      request.authorityEpoch !== this.lease.authorityEpoch
+    ) {
+      return 'expired';
+    }
+    return this.session.query(this.lease, request.workId, request.requestId);
+  }
+
   async execute(request: EditRequest): Promise<EditResult> {
     const blocked = this.leaseProblem(request);
     if (blocked) return rejected(request.workId, request.requestId, blocked);
+
+    const duplicate = this.duplicateOf(request);
+    if (duplicate) return duplicate;
+
+    const sequenceProblem = this.sequenceProblem(request);
+    if (sequenceProblem) return rejected(request.workId, request.requestId, sequenceProblem);
+
     const state = this.states.get(request.workId);
     if (!state) return rejected(request.workId, request.requestId, 'WorkNotOpen');
     if (request.expectedWorkRev !== state.document.workRev) {
-      return rejected(request.workId, request.requestId, 'StaleRevision');
+      return this.remember(request, rejected(request.workId, request.requestId, 'StaleRevision'));
     }
 
     const verdict = Rules.evaluate(state.document, request.intent);
     if (verdict.status === 'noop') {
-      return { status: 'noop', workId: request.workId, requestId: request.requestId, workRev: state.document.workRev };
+      return this.remember(request, {
+        status: 'noop',
+        workId: request.workId,
+        requestId: request.requestId,
+        workRev: state.document.workRev,
+      });
     }
     if (verdict.status === 'invalid') {
-      return rejected(request.workId, request.requestId, verdict.reason);
+      return this.remember(request, rejected(request.workId, request.requestId, verdict.reason));
     }
 
     const change = this.changeFrom(state.document, request.intent);
-    if (!change) return rejected(request.workId, request.requestId, 'MissingTarget');
+    if (!change) return this.remember(request, rejected(request.workId, request.requestId, 'MissingTarget'));
 
     const workRev = state.document.workRev + 1;
     const command: EditCommand = {
@@ -137,8 +187,9 @@ export class Works {
 
     const failure = await this.commit(next, request, result);
     if (failure) return rejected(request.workId, request.requestId, failure);
-    this.emit({ kind: 'accepted', operationId: request.operationId, result });
-    return result;
+    const remembered = this.remember(request, result);
+    this.emit({ kind: 'accepted', operationId: request.operationId, result: remembered });
+    return remembered;
   }
 
   async undo(request: MutationRequest): Promise<EditResult> {
@@ -177,19 +228,29 @@ export class Works {
   private async step(request: MutationRequest, direction: 'undo' | 'redo'): Promise<EditResult> {
     const blocked = this.leaseProblem(request);
     if (blocked) return rejected(request.workId, request.requestId, blocked);
+
+    const duplicate = this.duplicateOf(request);
+    if (duplicate) return duplicate;
+
+    const sequenceProblem = this.sequenceProblem(request);
+    if (sequenceProblem) return rejected(request.workId, request.requestId, sequenceProblem);
+
     const state = this.states.get(request.workId);
     if (!state) return rejected(request.workId, request.requestId, 'WorkNotOpen');
     if (request.expectedWorkRev !== state.document.workRev) {
-      return rejected(request.workId, request.requestId, 'StaleRevision');
+      return this.remember(request, rejected(request.workId, request.requestId, 'StaleRevision'));
     }
 
     const moved = direction === 'undo' ? History.undo(state.history) : History.redo(state.history);
     if (!moved) {
-      return rejected(request.workId, request.requestId, direction === 'undo' ? 'NothingToUndo' : 'NothingToRedo');
+      return this.remember(
+        request,
+        rejected(request.workId, request.requestId, direction === 'undo' ? 'NothingToUndo' : 'NothingToRedo')
+      );
     }
     const applied = applyEditCommand(state.document, moved.command, direction);
     if (applied.status === 'inconsistent') {
-      return rejected(request.workId, request.requestId, 'HistoryInconsistent');
+      return this.remember(request, rejected(request.workId, request.requestId, 'HistoryInconsistent'));
     }
 
     const workRev = state.document.workRev + 1;
@@ -213,8 +274,9 @@ export class Works {
 
     const failure = await this.commit(next, request, result);
     if (failure) return rejected(request.workId, request.requestId, failure);
-    this.emit({ kind: 'accepted', operationId: request.operationId, result });
-    return result;
+    const remembered = this.remember(request, result);
+    this.emit({ kind: 'accepted', operationId: request.operationId, result: remembered });
+    return remembered;
   }
 
   private leaseProblem(request: Envelope): string | null {
@@ -226,6 +288,39 @@ export class Works {
       return 'StaleSession';
     }
     return null;
+  }
+
+  /** 每 view（processSessionId/authorityEpoch/viewEpoch）维护 operationSeq 高水位。 */
+  private viewKey(request: Envelope): string {
+    return `${request.processSessionId}:${request.authorityEpoch}:${request.viewEpoch}`;
+  }
+
+  private sequenceProblem(request: MutationRequest): string | null {
+    const high = this.watermarks.get(this.viewKey(request)) ?? 0;
+    return request.operationSeq <= high ? 'StaleOperation' : null;
+  }
+
+  /** 命中已处理请求时返回原结果或冲突拒绝；未命中返回 null。 */
+  private duplicateOf(request: EditRequest | MutationRequest): EditResult | null {
+    const entry = this.ledger.get(dedupeKey(request, request.operationId));
+    if (!entry) return null;
+    if (entry.requestId === request.requestId && entry.digest === operationDigest(request)) {
+      return entry.result;
+    }
+    return rejected(request.workId, request.requestId, 'RequestConflict');
+  }
+
+  /** 记住已处理请求并推进该 view 的高水位；返回同一结果对象供调用方发布。 */
+  private remember(request: EditRequest | MutationRequest, result: EditResult): EditResult {
+    this.ledger.set(dedupeKey(request, request.operationId), {
+      requestId: request.requestId,
+      digest: operationDigest(request),
+      result,
+    });
+    const key = this.viewKey(request);
+    const high = this.watermarks.get(key) ?? 0;
+    if (request.operationSeq > high) this.watermarks.set(key, request.operationSeq);
+    return result;
   }
 
   private changeFrom(document: WorkDocument, intent: RuleIntent): Change | null {

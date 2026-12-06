@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
+import { appLifecycle } from "./application/lifecycle";
+import { viewOutbox } from "./adapters/uni/bridge";
+
+/**
+ * 生命周期只提升/记录视图代次并发出普通可序列化消息：
+ * - 同进程前后台不清历史；
+ * - 视图重建/context 丢失只提升 viewEpoch，历史仍在逻辑侧。
+ * 原生检查点恢复（同进程 vs 进程重启）由 T06 的 RecoveryCoordinator 在取得 Session 后接入。
+ */
 onLaunch(() => {
-  console.log("App Launch");
+  appLifecycle.reset();
+  viewOutbox.send("lifecycle", { phase: "launch", viewEpoch: appLifecycle.viewEpoch });
 });
 onShow(() => {
-  console.log("App Show");
+  viewOutbox.send("lifecycle", { phase: "foreground", viewEpoch: appLifecycle.viewEpoch });
 });
 onHide(() => {
-  console.log("App Hide");
+  viewOutbox.send("lifecycle", { phase: "background", viewEpoch: appLifecycle.viewEpoch });
 });
 </script>
 <style></style>

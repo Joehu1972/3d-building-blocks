@@ -1,0 +1,72 @@
+/**
+ * block-runtime 契约（UTS 接口）：只暴露进程检查点、租约与私有文件可靠写读原语。
+ * 这里不实现游戏规则；逻辑侧作品中心仍是唯一权威。
+ *
+ * 注意：本文件与 app-android/index.uts 的真实编译/打包能力必须在 HBuilderX + 真机 APK
+ * 上取证。本机未安装 HBuilderX，本地只能验证 TypeScript 纯逻辑，不能把本接口当成已编译。
+ */
+
+/** T02 原生探针结果，顺序固定：插件可编译 → 桥 ping → 宿主令牌 → 同进程重建 → 可靠文件 → WebGL2。 */
+export type NativeProbe = {
+  processSessionId: string
+  authorityEpoch: number
+  hostPid: number
+  filesDirAvailable: boolean
+  durableWriteReadOk: boolean
+}
+
+/** 逻辑侧租约：processSessionId + authorityEpoch。 */
+export type LeasePayload = {
+  processSessionId: string
+  authorityEpoch: number
+}
+
+/**
+ * 一次检查点写入：document/prefs/history/result 都是逻辑侧快照的 JSON 字符串，
+ * 原生侧不解释玩法，只保证同一作品串行与旧租约拒绝。
+ */
+export type CheckpointPayload = {
+  workId: string
+  requestId: string
+  document: string
+  resumePrefs: string
+  prefsSeq: number
+  history: string
+  result: string
+}
+
+/** 超时查询结果：status 为 found / unknown / expired。 */
+export type CheckpointQueryResult = {
+  status: string
+  result: string
+}
+
+/** 可靠写读证据：哈希只含内容，不记录用户路径或作品内容。 */
+export type ReliableWriteResult = {
+  sha256: string
+  synced: boolean
+  replaced: boolean
+}
+
+/** 获取原生探针；authorityEpoch 为当前租约代次。 */
+export function acquireProbe(): NativeProbe
+
+/** 逻辑运行时启动：提升 authorityEpoch 并取得新租约；旧租约随后的写入被拒绝。 */
+export function acquireLease(): LeasePayload
+
+/** 在作品锁内写入检查点；同一作品串行，旧租约抛 StaleSession。 */
+export function checkpoint(lease: LeasePayload, payload: CheckpointPayload): void
+
+/** 按原 requestId 查询已保存结果；结果索引按 process/work/request 保留。 */
+export function queryCheckpoint(lease: LeasePayload, workId: string, requestId: string): CheckpointQueryResult
+
+/** 逻辑运行时退出：旧租约不再有效。 */
+export function releaseLease(lease: LeasePayload): void
+
+/** T02 同进程内存探针。 */
+export function putMemoryProbe(key: string, value: string): void
+
+export function getMemoryProbe(key: string): string | null
+
+/** T02 私有文件可靠写读探针。 */
+export function writeReadProbe(payload: string): ReliableWriteResult

@@ -1,0 +1,194 @@
+/**
+ * block-runtime Android 实现（UTS）：进程内检查点 + 租约 + 私有文件可靠写读。
+ *
+ * 边界：
+ * - 只在宿主应用进程持有 processSessionId / authorityEpoch / 检查点 map；
+ *   WebView 渲染子进程不创建第二写者。
+ * - 历史只存在进程内存，绝不写磁盘；磁盘双代快照属于 T10。
+ * - 旧租约（processSessionId 或 authorityEpoch 不匹配）的写入一律抛错。
+ *
+ * 未验证：本机未安装 HBuilderX/UTS 编译器、无 JDK、无设备，此文件尚未真实编译或打包。
+ * 真实 APK 证据必须写入 docs/validation/native-spike.md 与 protocol-cases.md，不能用本文件替代。
+ */
+import { UTSAndroid } from "io.dcloud.uts"
+import Context from "android.content.Context"
+import Process from "android.os.Process"
+import File from "java.io.File"
+import FileInputStream from "java.io.FileInputStream"
+import FileOutputStream from "java.io.FileOutputStream"
+import MessageDigest from "java.security.MessageDigest"
+import ReentrantLock from "java.util.concurrent.locks.ReentrantLock"
+import UUID from "java.util.UUID"
+import { NativeProbe, LeasePayload, CheckpointPayload, CheckpointQueryResult, ReliableWriteResult } from "../interface.uts"
+
+const processSessionId: string = UUID.randomUUID().toString()
+const hostPid: number = Process.myPid()
+let authorityEpoch: number = 0
+
+const memory = new Map<string, string>()
+const checkpoints = new Map<string, string>()
+const results = new Map<string, string>()
+const workLocks = new Map<string, ReentrantLock>()
+const globalLock = new ReentrantLock()
+
+function appContext(): Context {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) throw new Error("filesDirUnavailable: no app context")
+  return context as Context
+}
+
+function filesDirAvailable(): boolean {
+  try {
+    const dir = appContext().getFilesDir()
+    if (dir == null) return false
+    return dir.exists() || dir.mkdirs()
+  } catch (e) {
+    return false
+  }
+}
+
+function workLock(workId: string): ReentrantLock {
+  const existing = workLocks.get(workId)
+  if (existing != null) return existing as ReentrantLock
+  const created = new ReentrantLock()
+  workLocks.set(workId, created)
+  return created
+}
+
+function checkpointKey(workId: string): string {
+  return processSessionId + ":" + workId
+}
+
+function resultKey(workId: string, requestId: string): string {
+  // 结果索引按 process/work/request 保留，不按 authorityEpoch：
+  // 同进程逻辑重建取得新租约后仍可查询旧 requestId 的结果。
+  return processSessionId + ":" + workId + ":" + requestId
+}
+
+function assertLease(lease: LeasePayload): void {
+  if (lease.processSessionId != processSessionId) throw new Error("StaleSession: processSessionId")
+  if (lease.authorityEpoch != authorityEpoch) throw new Error("StaleSession: authorityEpoch")
+}
+
+function sha256Hex(bytes: Array<number>): string {
+  const digest = MessageDigest.getInstance("SHA-256")
+  digest.update(bytes)
+  const raw = digest.digest()
+  let hex = ""
+  for (let i = 0; i < raw.length; i++) {
+    const value = raw[i] & 0xff
+    hex += (value < 16 ? "0" : "") + value.toString(16)
+  }
+  return hex
+}
+
+function readBytes(file: File): Array<number> {
+  const input = new FileInputStream(file)
+  try {
+    const length = input.available()
+    const buffer = new Array<number>(length)
+    const read = input.read(buffer)
+    if (read < 0) return []
+    return buffer
+  } finally {
+    input.close()
+  }
+}
+
+export function acquireProbe(): NativeProbe {
+  return {
+    processSessionId: processSessionId,
+    authorityEpoch: authorityEpoch,
+    hostPid: hostPid,
+    filesDirAvailable: filesDirAvailable(),
+    durableWriteReadOk: false
+  }
+}
+
+export function acquireLease(): LeasePayload {
+  globalLock.lock()
+  try {
+    authorityEpoch += 1
+    return {
+      processSessionId: processSessionId,
+      authorityEpoch: authorityEpoch
+    }
+  } finally {
+    globalLock.unlock()
+  }
+}
+
+export function checkpoint(lease: LeasePayload, payload: CheckpointPayload): void {
+  assertLease(lease)
+  const lock = workLock(payload.workId)
+  lock.lock()
+  try {
+    checkpoints.set(checkpointKey(payload.workId), payload.workId + "|" + payload.document + "|" + payload.resumePrefs + "|" + payload.prefsSeq.toString() + "|" + payload.history)
+    results.set(resultKey(payload.workId, payload.requestId), payload.result)
+  } finally {
+    lock.unlock()
+  }
+}
+
+export function queryCheckpoint(lease: LeasePayload, workId: string, requestId: string): CheckpointQueryResult {
+  assertLease(lease)
+  const found = results.get(resultKey(workId, requestId))
+  if (found == null) {
+    return { status: "unknown", result: "" }
+  }
+  return { status: "found", result: found as string }
+}
+
+export function releaseLease(lease: LeasePayload): void {
+  globalLock.lock()
+  try {
+    if (lease.processSessionId == processSessionId && lease.authorityEpoch == authorityEpoch) {
+      authorityEpoch += 1
+    }
+  } finally {
+    globalLock.unlock()
+  }
+}
+
+export function putMemoryProbe(key: string, value: string): void {
+  memory.set(key, value)
+}
+
+export function getMemoryProbe(key: string): string | null {
+  const found = memory.get(key)
+  return found == null ? null : (found as string)
+}
+
+/**
+ * 可靠写读探针：写全新临时文件 → flush + FileDescriptor.sync → 同目录替换 → 读回校验哈希。
+ * 同步/替换/读回任一失败向上抛错，绝不返回 synced:true。
+ */
+export function writeReadProbe(payload: string): ReliableWriteResult {
+  if (!filesDirAvailable()) throw new Error("filesDirUnavailable")
+  const dir = appContext().getFilesDir()
+  const target = new File(dir, "block-probe.json")
+  const temp = new File(dir, "block-probe.json.tmp")
+  const bytes = payload.getBytes("UTF-8")
+
+  globalLock.lock()
+  try {
+    if (temp.exists()) temp.delete()
+    const output = new FileOutputStream(temp)
+    try {
+      output.write(bytes)
+      output.flush()
+      output.getFD().sync()
+    } finally {
+      output.close()
+    }
+    if (target.exists() && !target.delete()) throw new Error("probeReplaceFailed: delete target")
+    if (!temp.renameTo(target)) throw new Error("probeReplaceFailed: rename")
+    const readBack = readBytes(target)
+    const expected = sha256Hex(bytes)
+    const actual = sha256Hex(readBack)
+    if (expected != actual) throw new Error("probeVerifyFailed: checksum")
+    return { sha256: actual, synced: true, replaced: true }
+  } finally {
+    globalLock.unlock()
+  }
+}
