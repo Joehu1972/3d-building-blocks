@@ -45,6 +45,18 @@ export const TOOL_LABELS: Readonly<Record<UiTool, string>> = {
   Move: '拿起',
 };
 
+/**
+ * 托盘短标签：`砖1×2` / `高1×1` / `坡2×2`。
+ * typeId 形如 `brick-1x2`，尺寸段在前缀之后；不能把整个 `1x2` 当成宽度。
+ */
+export function shortShapeLabel(typeId: string): string {
+  const dimensions = typeId.replace(/^(?:brick|tall|roof)-/u, '').replace('x', '×');
+  if (typeId.startsWith('roof-')) return `坡${dimensions}`;
+  if (typeId.startsWith('tall-')) return `高${dimensions}`;
+  if (typeId.startsWith('brick-')) return `砖${dimensions}`;
+  return dimensions;
+}
+
 export type UiState = Readonly<{
   mode: UiMode;
   /** 观察退出时恢复的搭建模式；不会恢复候选。 */

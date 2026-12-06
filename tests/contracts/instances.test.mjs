@@ -57,6 +57,54 @@ function makeMeshPort() {
   };
 }
 
+/**
+ * 模拟真实 InstancedMesh 扩容：allocate 会用新的（单位矩阵/空颜色）缓冲替换旧缓冲。
+ * 用来复现“某一类型超过初始容量后旧实例丢失”的缺陷。
+ */
+function makeGrowingMeshPort() {
+  const matrices = new Map();
+  const colors = new Map();
+  const counts = new Map();
+  const capacities = new Map();
+
+  return {
+    allocate(typeId, capacity) {
+      capacities.set(typeId, capacity);
+      for (const key of [...matrices.keys()]) {
+        if (key.startsWith(`${typeId}:`)) matrices.delete(key);
+      }
+      for (const key of [...colors.keys()]) {
+        if (key.startsWith(`${typeId}:`)) colors.delete(key);
+      }
+    },
+    setCount(typeId, count) {
+      counts.set(typeId, count);
+    },
+    setMatrix(typeId, slot, record) {
+      matrices.set(`${typeId}:${slot}`, { ...record });
+    },
+    setColor(typeId, slot, srgb) {
+      colors.set(`${typeId}:${slot}`, srgb);
+    },
+    markNeedsUpdate() {},
+    release(typeId) {
+      capacities.delete(typeId);
+    },
+    matrixAt(typeId, slot) {
+      return matrices.get(`${typeId}:${slot}`);
+    },
+    colorAt(typeId, slot) {
+      return colors.get(`${typeId}:${slot}`);
+    },
+    countOf(typeId) {
+      return counts.get(typeId) ?? 0;
+    },
+    capacityOf(typeId) {
+      return capacities.get(typeId);
+    },
+  };
+}
+
 function makeLifetimePort() {
   const state = { gpu: 0, loops: 0, listeners: 0 };
   return {
@@ -174,6 +222,27 @@ test('实例颜色取目录sRGB并设置needsUpdate与包围体标记', () => {
   assert.equal(mesh.colorAt('roof-2x2', 0), '#83BBDD');
   assert.ok(mesh.state.boundsUpdates >= 1);
   assert.ok(mesh.state.matrixUpdates >= 1);
+});
+
+test('同类型超过初始容量扩容后，既有实例矩阵/颜色被重新写回新缓冲', () => {
+  const mesh = makeGrowingMeshPort();
+  const instances = new Instances(mesh, { initialCapacity: 2 });
+  const a = block({ blockId: 'A', x: 0 });
+  const b = block({ blockId: 'B', x: 1, colorId: 'coral' });
+  instances.put(a);
+  instances.put(b);
+  assert.equal(mesh.capacityOf('brick-1x1'), 2);
+
+  const c = block({ blockId: 'C', x: 2, colorId: 'sky' });
+  assert.equal(instances.put(c), 2);
+  assert.equal(mesh.capacityOf('brick-1x1'), 4, '第 3 个实例应触发 2→4 扩容');
+  // 扩容后的新缓冲必须重新包含 A/B 的矩阵与颜色，而不是回落到单位矩阵。
+  assert.deepEqual(mesh.matrixAt('brick-1x1', 0), a);
+  assert.deepEqual(mesh.matrixAt('brick-1x1', 1), b);
+  assert.deepEqual(mesh.matrixAt('brick-1x1', 2), c);
+  assert.equal(mesh.colorAt('brick-1x1', 1), '#F47F77');
+  assert.equal(mesh.colorAt('brick-1x1', 2), '#83BBDD');
+  assert.equal(mesh.countOf('brick-1x1'), 3);
 });
 
 test('prepare/activate/suspend/dispose幂等，10轮后循环/监听/GPU计数回基线', async () => {

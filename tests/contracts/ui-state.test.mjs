@@ -5,7 +5,9 @@ import {
   TOOL_LABELS,
   createUiState,
   reduceUi,
+  shortShapeLabel,
 } from '../../.test-build/src/features/editor/ui-state.js';
+import { CATALOG } from '../../.test-build/src/domain/catalog.js';
 import { DEFAULT_SETTINGS, Feedback } from '../../.test-build/src/features/feedback/feedback.js';
 
 const MATERIAL = { typeId: 'brick-1x1', colorId: 'cream', rotationQuarterTurns: 0 };
@@ -56,6 +58,17 @@ test('待放点击旧块只走放置，EnterEdit 后才允许 Select', () => {
   assert.equal(selected.state.selected.blockId, 'b1');
   assert.equal(selected.state.selectedBlockId, 'b1');
   assert.deepEqual(selected.effects, [{ kind: 'Select', block: makeBlock() }]);
+});
+
+test('托盘短标签用真实宽高，不把尺寸段整体当宽或多出 undefined', () => {
+  const labels = CATALOG.map((shape) => shortShapeLabel(shape.typeId));
+  assert.deepEqual(labels.slice(0, 4), ['砖1×1', '砖1×2', '砖1×3', '砖1×4']);
+  assert.deepEqual(labels.slice(7, 10), ['高1×1', '高1×2', '高2×2']);
+  assert.deepEqual(labels.slice(10), ['坡1×2', '坡2×2']);
+  for (const label of labels) {
+    assert.equal(label.includes('undefined'), false, `短标签不得含 undefined：${label}`);
+    assert.equal(label.includes('×'), true, `短标签必须展示宽×高：${label}`);
+  }
 });
 
 test('材料形/色/quarter 持续展示，三模式与工具含义固定', () => {

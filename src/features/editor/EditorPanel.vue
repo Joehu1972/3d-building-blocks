@@ -102,7 +102,7 @@
           @click="pickShape(shape.typeId)"
         >
           <view class="shape-glyph" :style="glyphStyle(shape)" />
-          <text class="shape-label">{{ shortName(shape.typeId) }}</text>
+          <text class="shape-label">{{ shortShapeLabel(shape.typeId) }}</text>
         </button>
       </view>
       <view class="tray__pager">
@@ -137,7 +137,7 @@ import { computed } from 'vue';
 import { CATALOG, COLORS } from '../../domain/catalog.js';
 import type { Quarter } from '../../domain/types.js';
 import type { LayoutPlan } from './layout.js';
-import { MODE_LABELS, TOOL_LABELS } from './ui-state.js';
+import { MODE_LABELS, TOOL_LABELS, shortShapeLabel } from './ui-state.js';
 import type { UiIntent, UiState } from './ui-state.js';
 
 /**
@@ -238,13 +238,6 @@ function rotateMaterial(): void {
 function changePage(delta: number): void {
   const next = Math.min(Math.max(safePage.value + delta, 0), pageCount.value - 1);
   if (next !== safePage.value) emit('page-change', next);
-}
-
-function shortName(typeId: string): string {
-  const [width, height] = typeId.split('-').slice(1);
-  if (typeId.startsWith('roof-')) return `坡${width}×${height}`;
-  if (typeId.startsWith('tall-')) return `高${width}×${height}`;
-  return `砖${width}×${height}`;
 }
 
 /** 用 CSS 尺寸表达形状 footprint（图标+短标签），不新增运行时远端资源。 */

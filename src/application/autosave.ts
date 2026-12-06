@@ -277,7 +277,14 @@ export class Autosave {
     }
 
     const current = this.states.get(workId);
-    if (current) current.inFlight = false;
+    if (current) {
+      current.inFlight = false;
+      // 保存进行中再次 flush/请求可能把同一快照排进 queuedSnapshot；回执已覆盖
+      // 它时必须清掉，否则 refresh 会误判仍有排队写入而永远停在“保存中”。
+      if (current.queuedSnapshot !== null && this.covers(current, current.queuedSnapshot)) {
+        current.queuedSnapshot = null;
+      }
+    }
     this.active = null;
     this.resolveWaiters(workId);
     this.drain();

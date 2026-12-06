@@ -77,6 +77,15 @@ export class Instances {
       const grown = nextCapacity(capacity, slot + 1);
       this.capacities.set(block.typeId, grown);
       this.mesh.allocate(block.typeId, grown);
+      // 扩容会重建实例缓冲（新缓冲从单位矩阵/空颜色开始）。必须把已存在的
+      // slot 重新写回，否则旧实例会突然全部堆到原点或丢失矩阵/颜色。
+      for (let index = 0; index < list.length; index += 1) {
+        const existing = this.records.get(list[index]);
+        if (!existing) continue;
+        this.mesh.setMatrix(block.typeId, index, existing);
+        this.mesh.setColor(block.typeId, index, srgbOf(existing.colorId));
+      }
+      this.mesh.setCount(block.typeId, list.length);
     }
 
     list.push(block.blockId);

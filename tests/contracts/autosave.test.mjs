@@ -118,6 +118,25 @@ test('flush 取消去抖并立即请求，等待可靠回执后才返回', async
   assert.equal(h.status(), 'saved');
 });
 
+test('保存进行中 flush，回执覆盖当前状态后回到已保存而不是永久停留保存中', async () => {
+  const h = await makeSaveHarness({ workRev: 0, prefsSeq: 0 });
+  await h.addBlock();
+  await h.advance(500);
+  assert.equal(h.repo.pendingCount(), 1);
+  assert.equal(h.status(), 'saving');
+
+  const flushing = h.autosave.flush('w');
+  await h.advance(0);
+  assert.equal(h.repo.pendingCount(), 1, '同作品仍只有一个 inFlight');
+  assert.equal(h.autosave.saveState('w').queuedSnapshot !== null, true, 'flush 期间应排队同一快照');
+
+  h.repo.resolveNext();
+  await flushing;
+  await flush(h);
+  assert.equal(h.autosave.saveState('w').queuedSnapshot, null, '回执覆盖后必须清掉排队快照');
+  assert.equal(h.status(), 'saved');
+});
+
 test('dispose 清理所有定时器，不再请求保存', async () => {
   const h = await makeSaveHarness({ workRev: 0, prefsSeq: 0 });
   await h.updatePrefs({ mode: 'observe' });

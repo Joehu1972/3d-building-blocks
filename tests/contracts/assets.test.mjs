@@ -14,6 +14,10 @@ import {
   PLACE_SOUND_MIN_MS,
   planFeedback,
 } from '../../.test-build/src/features/feedback/feedback.js';
+import {
+  OFFLINE_CSS_PIXEL,
+  inlineRemoteCssAssets,
+} from '../../.test-build/src/config/offline-css.js';
 
 /**
  * T16 资产/反馈契约测试（直接读 Node fs，不纳入 TS 编译）。
@@ -220,6 +224,28 @@ test('许可中的来源 URL 只作元数据，运行代码不得加载', async 
   const audioSource = await readFile(join(ROOT, 'src/features/feedback/audio.ts'), 'utf8');
   assert.ok(audioSource.includes('/static/game/audio/place.wav'), '音频必须使用本地 static 路径');
   assert.equal(/https?:\/\//iu.test(stripComments(audioSource)), false, '音频适配器不得含远端 URL');
+});
+
+test('构建产物离线守卫内联框架远端图片，残留远端 url() 必须显式失败', () => {
+  const remote =
+    '@keyframes shadow-preload{0%{background-image:url(https://cdn.dcloud.net.cn/img/shadow-grey.png)}to{background-image:url(https://cdn.dcloud.net.cn/img/shadow-grey.png)}}';
+  const result = inlineRemoteCssAssets(remote);
+  assert.equal(result.replaced, 2);
+  assert.equal(result.css.includes('cdn.dcloud.net.cn'), false);
+  assert.ok(result.css.includes(OFFLINE_CSS_PIXEL));
+  assert.deepEqual(result.remainingRemote, []);
+
+  const local =
+    '.a{background:url(/static/game/island/island.png)}.b{background:url(data:image/png;base64,AAAA)}';
+  const localResult = inlineRemoteCssAssets(local);
+  assert.equal(localResult.replaced, 0);
+  assert.equal(localResult.css, local);
+  assert.deepEqual(localResult.remainingRemote, []);
+
+  const unknown = '.x{background-image:url("https://fonts.example.com/font.woff2")}';
+  const unknownResult = inlineRemoteCssAssets(unknown);
+  assert.equal(unknownResult.replaced, 0);
+  assert.deepEqual(unknownResult.remainingRemote, ['https://fonts.example.com/font.woff2']);
 });
 
 test('落位音效 120–200ms，伙伴反应 <1s', async () => {

@@ -298,9 +298,8 @@ export class Scene implements SceneView, ScenePlacement {
     this.ringGeometry = null;
     this.pivotGeometry = null;
     this.crossGeometry = null;
-    if (this.board && this.scene) {
-      this.scene.remove(this.board);
-      this.board = null;
+    if (this.board) {
+      this.disposeBoard();
     }
     this.groundMesh = null;
     this.renderer?.dispose();
@@ -745,6 +744,15 @@ export class Scene implements SceneView, ScenePlacement {
         if (!this.scene) return;
         const shape = CATALOG.find((entry) => entry.typeId === typeId);
         if (!shape) throw new Error(`UnknownType: ${typeId}`);
+        // 容量增长会用新 InstancedMesh 替换旧对象；旧 mesh 必须先移出场景并释放，
+        // 否则会在场景里叠加一层旧实例（视觉重复 + GPU 资源泄漏）。
+        const previous = this.meshes.get(typeId);
+        if (previous) {
+          this.scene.remove(previous.mesh);
+          previous.geometry.dispose();
+          previous.material.dispose();
+          this.meshes.delete(typeId);
+        }
         const geometry = geometryFor(shape);
         const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
         const mesh = new THREE.InstancedMesh(geometry, material, capacity);
@@ -799,12 +807,33 @@ export class Scene implements SceneView, ScenePlacement {
     this.matrix.compose(this.position, this.quaternion, this.scale);
   }
 
+  /**
+   * 释放上一块地面/网格的几何与材质。
+   * activate/replace 会重建 board；若只从场景移除而不 dispose，每次进入编辑器都会
+   * 泄漏一套 PlaneGeometry/MeshLambertMaterial/GridHelper（T07 资源寿命要求）。
+   */
+  private disposeBoard(): void {
+    if (!this.board) return;
+    this.scene?.remove(this.board);
+    this.board.traverse((object) => {
+      const drawable = object as unknown as {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      drawable.geometry?.dispose();
+      if (Array.isArray(drawable.material)) {
+        for (const material of drawable.material) material.dispose();
+      } else {
+        drawable.material?.dispose();
+      }
+    });
+    this.board = null;
+    this.groundMesh = null;
+  }
+
   private ensureBoard(board: BoardSpec): void {
     if (!this.scene) return;
-    if (this.board) {
-      this.scene.remove(this.board);
-      this.board = null;
-    }
+    this.disposeBoard();
     const group = new THREE.Group();
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(board.width, board.depth),
