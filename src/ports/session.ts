@@ -21,6 +21,8 @@ export type QueriedResult = EditResult | 'unknown' | 'expired';
 
 export interface Session {
   acquire(): Promise<{ lease: Lease; works: readonly OpenWorkState[] }>;
+  /** 当前有效的原生租约；保存协调用它核对回执归属。 */
+  currentLease?(): Lease | null;
   checkpoint(
     lease: Lease,
     state: OpenWorkState,
@@ -32,6 +34,8 @@ export interface Session {
    * 同进程 acquire 新租约后仍可查询旧 requestId；旧租约本身返回 expired。
    */
   query(lease: Lease, workId: string, requestId: string): Promise<QueriedResult>;
+  /** 删除确认后清除该作品的检查点与结果索引；旧租约或旧作品不得再被恢复。 */
+  dropWork?(lease: Lease, workId: string): void;
   /** 逻辑运行时主动退出：之后旧租约的回调与写入都必须被原生侧拒绝。 */
   release?(lease: Lease): void;
 }

@@ -4,6 +4,8 @@ import { applyEditCommand } from '../domain/commands.js';
 import { History } from '../domain/history.js';
 import { Rules } from '../domain/rules.js';
 import type { RuleIntent } from '../domain/rules.js';
+import { DEFAULT_RESUME_PREFS } from '../ports/repository.js';
+import type { SaveSnapshot } from '../ports/repository.js';
 import {
   dedupeKey,
   operationDigest,
@@ -22,13 +24,7 @@ export type WorksOptions = Readonly<{
   clock: Clock;
 }>;
 
-const DEFAULT_PREFS: ResumePrefs = {
-  camera: { target: [16, 0, 16], azimuth: 0.8, elevation: 0.6, distance: 40 },
-  material: { typeId: 'brick-1x1', colorId: 'cream', rotationQuarterTurns: 0 },
-  mode: 'place',
-  selectedBlockId: null,
-  tray: { category: 'bricks', page: 0 },
-};
+const DEFAULT_PREFS: ResumePrefs = DEFAULT_RESUME_PREFS;
 
 type Change = Readonly<{
   blockId: string;
@@ -101,6 +97,56 @@ export class Works {
     const state = this.states.get(workId);
     if (!state) throw new Error(`Work not open: ${workId}`);
     return state;
+  }
+
+  isOpen(workId: string): boolean {
+    return this.states.has(workId);
+  }
+
+  /** 保存/删除协调需要当前原生租约与原子快照；状态本身仍是唯一权威。 */
+  currentLease(): Lease | null {
+    return this.lease;
+  }
+
+  /**
+   * 原子采集保存快照：文档、偏好与 prefsSeq 必须来自同一时刻，
+   * 且返回克隆，调用方无法用旧引用覆盖作品中心。
+   */
+  snapshot(workId: string): SaveSnapshot {
+    const state = this.state(workId);
+    return {
+      document: JSON.parse(JSON.stringify(state.document)) as WorkDocument,
+      resumePrefs: JSON.parse(JSON.stringify(state.resumePrefs)) as ResumePrefs,
+      prefsSeq: state.prefsSeq,
+    };
+  }
+
+  /**
+   * 从可靠磁盘代恢复作品（历史为空）；供 Library.open 使用。
+   * 已打开作品应由调用方优先返回内存权威，不经过这里。
+   */
+  restore(
+    workId: string,
+    resumePrefs: ResumePrefs,
+    prefsSeq: number,
+    document?: WorkDocument
+  ): OpenWorkState {
+    if (!this.lease) throw new Error('Works.acquire() must be called before restore()');
+    const resolved = document ?? this.states.get(workId)?.document;
+    if (!resolved) throw new Error(`Cannot restore work without document: ${workId}`);
+    const state: OpenWorkState = {
+      document: resolved,
+      resumePrefs,
+      prefsSeq,
+      history: History.empty(),
+    };
+    this.states.set(workId, state);
+    return state;
+  }
+
+  /** 删除确认后移除内存作品与历史；ID 由 Library 记录为不可复用。 */
+  close(workId: string): void {
+    this.states.delete(workId);
   }
 
   subscribe(listener: (event: WorkEvent) => void): () => void {

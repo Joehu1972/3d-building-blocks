@@ -213,3 +213,38 @@ export class PendingCommitController {
 
 /** 应用装配使用的单一视图代次状态（生产代码不直接依赖测试设施）。 */
 export const appLifecycle = new ViewEpochState();
+
+/**
+ * 离开/切换/后台协调（T11）：先取消活动手势/提交，再立即请求当前权威状态的
+ * 最新保存；不把“已请求”当“已可靠提交”，flush 返回前仍可能是“保存中”。
+ */
+export type LeavePort = Readonly<{
+  cancelActive: () => void;
+  flush: (workId: string) => Promise<void>;
+}>;
+
+export class LeaveSaveCoordinator {
+  private readonly port: LeavePort;
+
+  constructor(port: LeavePort) {
+    this.port = port;
+  }
+
+  /** 返回列表/编辑器退出。 */
+  async leave(workId: string): Promise<void> {
+    this.port.cancelActive();
+    await this.port.flush(workId);
+  }
+
+  /** 应用进入后台：同一策略，取消后保存最新快照。 */
+  async background(workId: string): Promise<void> {
+    this.port.cancelActive();
+    await this.port.flush(workId);
+  }
+
+  /** 切换作品：先结清旧作品当前权威状态，再允许打开新作品。 */
+  async switchWork(previousWorkId: string): Promise<void> {
+    this.port.cancelActive();
+    await this.port.flush(previousWorkId);
+  }
+}

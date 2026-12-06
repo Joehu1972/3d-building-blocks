@@ -118,3 +118,12 @@ export function storageCommitGeneration(lease: LeasePayload, request: StorageFil
 
 /** 可靠提交删除标记（逻辑删除线性化点）；旧租约拒绝，同作品串行。 */
 export function storageCommitDeleteMarker(lease: LeasePayload, request: StorageDeleteRequest): StorageWriteResult
+
+/**
+ * T11 删除协调：清除该作品的进程检查点与结果索引；与 storage 写共用作品锁，
+ * 因此删除线性化后迟到检查点/保存不能复活作品。旧租约抛错。
+ */
+export function dropWorkCheckpoint(lease: LeasePayload, workId: string): void
+
+/** 同作品尚未结清的 storage 操作数（保存/删除串行队列诊断）；不参与游戏规则。 */
+export function storageQueueDepth(workId: string): number

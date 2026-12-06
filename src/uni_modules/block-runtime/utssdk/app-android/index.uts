@@ -31,6 +31,7 @@ const memory = new Map<string, string>()
 const checkpoints = new Map<string, string>()
 const results = new Map<string, string>()
 const workLocks = new Map<string, ReentrantLock>()
+const workQueueDepth = new Map<string, number>()
 const globalLock = new ReentrantLock()
 
 function appContext(): Context {
@@ -55,6 +56,19 @@ function workLock(workId: string): ReentrantLock {
   const created = new ReentrantLock()
   workLocks.set(workId, created)
   return created
+}
+
+/** 同一作品锁同时串行 checkpoint、storage commit 与删除标记；深度仅用于证据核对。 */
+function enterWorkQueue(workId: string): void {
+  const depth = workQueueDepth.get(workId)
+  workQueueDepth.set(workId, (depth == null ? 0 : (depth as number)) + 1)
+}
+
+function leaveWorkQueue(workId: string): void {
+  const depth = workQueueDepth.get(workId)
+  const next = (depth == null ? 0 : (depth as number)) - 1
+  if (next <= 0) workQueueDepth.delete(workId)
+  else workQueueDepth.set(workId, next)
 }
 
 function checkpointKey(workId: string): string {
@@ -178,6 +192,7 @@ function commitPayload(
 ): StorageWriteResult {
   assertLease(lease)
   const lock = workLock(workId)
+  enterWorkQueue(workId)
   lock.lock()
   try {
     const bytes = payload.getBytes("UTF-8")
@@ -201,6 +216,7 @@ function commitPayload(
     return { sha256: finalSha, synced: true, replaced: true }
   } finally {
     lock.unlock()
+    leaveWorkQueue(workId)
   }
 }
 
@@ -348,4 +364,32 @@ export function storageCommitDeleteMarker(lease: LeasePayload, request: StorageD
     request.payload,
     request.expectedSha256
   )
+}
+
+/**
+ * 删除线性化后的进程检查点清理：与 storage 写共用作品锁，
+ * 删除成功回执后迟到 checkpoint 不得恢复已删除作品。
+ */
+export function dropWorkCheckpoint(lease: LeasePayload, workId: string): void {
+  assertLease(lease)
+  const lock = workLock(workId)
+  enterWorkQueue(workId)
+  lock.lock()
+  try {
+    checkpoints.delete(checkpointKey(workId))
+    const prefix = processSessionId + ":" + workId + ":"
+    const keys = new Array<string>()
+    results.forEach((_value: string, key: string) => {
+      if (key.startsWith(prefix)) keys.push(key)
+    })
+    for (let i = 0; i < keys.length; i++) results.delete(keys[i])
+  } finally {
+    lock.unlock()
+    leaveWorkQueue(workId)
+  }
+}
+
+export function storageQueueDepth(workId: string): number {
+  const depth = workQueueDepth.get(workId)
+  return depth == null ? 0 : (depth as number)
 }
