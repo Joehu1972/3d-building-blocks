@@ -1,6 +1,6 @@
 {
-    "name" : "积木小岛",
-    "appid" : "",
+    "name" : "3D积木",
+    "appid" : "__UNI__7465AA6",
     "description" : "离线自由拼装积木游戏工程基线",
     "versionName" : "1.0.0",
     "versionCode" : "100",
@@ -25,9 +25,19 @@
                 "permissions" : []
             },
             /* ios打包配置 */
-            "ios" : {},
+            "ios" : {
+                "dSYMs" : false
+            },
             /* SDK配置 */
-            "sdkConfigs" : {}
+            "sdkConfigs" : {},
+            "icons" : {
+                "android" : {
+                    "hdpi" : "output/logo/3d-building-blocks-logo-cartoon-144.png",
+                    "xhdpi" : "output/logo/3d-building-blocks-logo-cartoon-144.png",
+                    "xxhdpi" : "output/logo/3d-building-blocks-logo-cartoon-144.png",
+                    "xxxhdpi" : "output/logo/3d-building-blocks-logo-cartoon-144.png"
+                }
+            }
         }
     },
     /* 快应用特有相关 */
@@ -49,37 +59,37 @@
     "mp-toutiao" : {
         "usingComponents" : true
     },
-    "uniStatistics": {
-        "enable": false
+    "uniStatistics" : {
+        "enable" : false
     },
     /* 测试构建装配：与 src/config/build.ts 一一对应，由测试防止漂移。
        500 容量只允许 stress 包；applicationId 基值仍由 T01 所有者确立，不在此处伪造。 */
-    "blockIsland": {
-        "buildConfigSource": "src/config/build.ts",
-        "flavors": {
-            "production": {
-                "flavor": "production",
-                "capacity": 300,
-                "storageNamespace": "block-island-production",
-                "applicationIdSuffix": "",
-                "diagnostics": false,
-                "faultInjection": false
+    "blockIsland" : {
+        "buildConfigSource" : "src/config/build.ts",
+        "flavors" : {
+            "production" : {
+                "flavor" : "production",
+                "capacity" : 300,
+                "storageNamespace" : "block-island-production",
+                "applicationIdSuffix" : "",
+                "diagnostics" : false,
+                "faultInjection" : false
             },
-            "diagnostics": {
-                "flavor": "diagnostics",
-                "capacity": 300,
-                "storageNamespace": "block-island-diagnostics",
-                "applicationIdSuffix": ".diagnostics",
-                "diagnostics": true,
-                "faultInjection": true
+            "diagnostics" : {
+                "flavor" : "diagnostics",
+                "capacity" : 300,
+                "storageNamespace" : "block-island-diagnostics",
+                "applicationIdSuffix" : ".diagnostics",
+                "diagnostics" : true,
+                "faultInjection" : true
             },
-            "stress": {
-                "flavor": "stress",
-                "capacity": 500,
-                "storageNamespace": "block-island-stress",
-                "applicationIdSuffix": ".stress",
-                "diagnostics": true,
-                "faultInjection": true
+            "stress" : {
+                "flavor" : "stress",
+                "capacity" : 500,
+                "storageNamespace" : "block-island-stress",
+                "applicationIdSuffix" : ".stress",
+                "diagnostics" : true,
+                "faultInjection" : true
             }
         }
     },
