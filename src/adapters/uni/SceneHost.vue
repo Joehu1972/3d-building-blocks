@@ -431,6 +431,7 @@ export default {
         const prefs = packet.resumePrefs;
         if (document && prefs) {
           this.api.activate(document, prefs);
+          this.api.setQuality(packet.quality === 'low' ? 'low' : 'high');
           this.initInput(prefs, packet.envelope, document);
         }
         return;
@@ -504,6 +505,7 @@ export default {
         return;
       }
       if (kind === 'commit-result') {
+        if (packet.document) this.api.replace(packet.document);
         this.api.clearPresented();
         this.api.setMoveSource(null);
         this.dispatch({ kind: 'CommitResult', status: packet.status });
@@ -549,7 +551,8 @@ export default {
   width: 100%;
   height: 100%;
 }
-.scene-canvas {
+/* renderjs 动态插入的 canvas 没有 Vue scope 属性，须由宿主穿透匹配。 */
+.scene-surface :deep(.scene-canvas) {
   display: block;
   width: 100%;
   height: 100%;

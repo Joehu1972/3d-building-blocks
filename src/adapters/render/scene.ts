@@ -206,7 +206,11 @@ export class Scene implements SceneView, ScenePlacement {
         const listener = () => this.resize();
         this.onResize = listener;
         window.addEventListener('resize', listener);
+        // Vue 在 window.resize 后才更新宿主尺寸；观察画布以使用最终布局尺寸。
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(listener);
+        observer?.observe(canvas);
         return () => {
+          observer?.disconnect();
           window.removeEventListener('resize', listener);
           this.onResize = null;
         };
@@ -604,6 +608,9 @@ export class Scene implements SceneView, ScenePlacement {
     const center = boardCenter(board);
     const baseRadius = Math.max(board.width, board.depth) * 0.72;
     const sand = this.decorMaterial(0xe8cfa0);
+    sand.polygonOffset = true;
+    sand.polygonOffsetFactor = 3;
+    sand.polygonOffsetUnits = 3;
     const base = this.addDecorMesh(
       group,
       new THREE.CylinderGeometry(baseRadius, baseRadius * 1.06, 1.0, 48),
@@ -615,7 +622,13 @@ export class Scene implements SceneView, ScenePlacement {
       new THREE.CylinderGeometry(baseRadius * 0.98, baseRadius * 0.98, 0.16, 48),
       this.decorMaterial(0x9fce8a)
     );
-    grass.position.set(center[0], -0.08, center[2]);
+    // 草层、搭建地面、网格按深度偏移分层，防止斜视角下的深度精度冲突。
+    const grassMaterial = grass.material as THREE.MeshLambertMaterial;
+    grassMaterial.polygonOffset = true;
+    grassMaterial.polygonOffsetFactor = 2;
+    grassMaterial.polygonOffsetUnits = 2;
+    // 草层顶面低于 y=0 的搭建地面，避免共面深度冲突产生交错条纹。
+    grass.position.set(center[0], -0.10, center[2]);
 
     for (const decor of islandDecor(board)) {
       switch (decor.kind) {
@@ -837,7 +850,12 @@ export class Scene implements SceneView, ScenePlacement {
     const group = new THREE.Group();
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(board.width, board.depth),
-      new THREE.MeshLambertMaterial({ color: 0xdcefc8 })
+      new THREE.MeshLambertMaterial({
+        color: 0xdcefc8,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      })
     );
     ground.rotation.x = -Math.PI / 2;
     const center = boardCenter(board);

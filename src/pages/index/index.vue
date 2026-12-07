@@ -207,7 +207,7 @@ function sendScene(kind: string, extra: Record<string, unknown> = {}): void {
 }
 
 function prepareScene(document: WorkDocument, resumePrefs: ResumePrefs): void {
-  sendScene('activate', { document, resumePrefs });
+  sendScene('activate', { document, resumePrefs, quality: settings.value.quality });
 }
 
 function resendSnapshot(): void {
@@ -308,7 +308,6 @@ function enterEditor(state: OpenWorkState): void {
   view.value = 'editor';
   showSettings.value = false;
   prepareScene(state.document, state.resumePrefs);
-  sendScene('quality', { quality: settings.value.quality });
 }
 
 async function onCreate(): Promise<void> {
@@ -418,9 +417,12 @@ function applyEditResult(result: EditResult): void {
       canRedo: result.canRedo,
       removedBlockId,
     }).state;
-    sendScene('replace', { document: result.document });
   }
-  sendScene('commit-result', { status: result.status });
+  // 同一轮 Vue 更新只会传递最后一次 prop 赋值，结果与快照必须一起发送。
+  sendScene('commit-result', {
+    status: result.status,
+    ...(result.status === 'accepted' ? { document: result.document } : {}),
+  });
 }
 
 async function onIntent(intent: UiIntent): Promise<void> {
